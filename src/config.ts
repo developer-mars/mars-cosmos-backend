@@ -15,6 +15,8 @@ const Env = z.object({
   MONGODB_URI: optional,
   MONGODB_DB: z.string().regex(/^[A-Za-z0-9_-]{1,38}$/, 'Database names cannot contain spaces or special characters').default('mars_pos'),
   LICENCE_PRIVATE_KEY_FILE: optional,
+  /** The licence private key itself, for hosts without files: the whole .pem base64-encoded on one line, or the PEM text (newlines may be written as \n). Wins over LICENCE_PRIVATE_KEY_FILE. */
+  LICENCE_PRIVATE_KEY: optional,
   /** Secret used to hash one-time codes. Required in production; in development a random one is made per run. */
   OTP_SECRET: optional,
   /** Where owner photos are kept (a folder on the server). */

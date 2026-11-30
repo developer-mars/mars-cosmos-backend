@@ -5,7 +5,7 @@ import type { Database } from './db.js'
 import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadSigner, type LicenceSigner } from './lib/licence.js'
+import { loadSigner, makeSigner, pemFromEnv, type LicenceSigner } from './lib/licence.js'
 import { makeMessenger, type Messenger } from './lib/messenger.js'
 import { activateRoutes } from './routes/activate.js'
 import { adminRoutes } from './routes/admin.js'
@@ -38,7 +38,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(cors, { origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()) })
   await app.register(healthRoutes)
   const messenger = options.messenger ?? makeMessenger(config)
-  const signer = options.signer !== undefined ? options.signer : config.LICENCE_PRIVATE_KEY_FILE ? loadSigner(resolve(fileURLToPath(new URL('../', import.meta.url)), config.LICENCE_PRIVATE_KEY_FILE)) : null
+  const signer = options.signer !== undefined ? options.signer : config.LICENCE_PRIVATE_KEY ? makeSigner(pemFromEnv(config.LICENCE_PRIVATE_KEY)) : config.LICENCE_PRIVATE_KEY_FILE ? loadSigner(resolve(fileURLToPath(new URL('../', import.meta.url)), config.LICENCE_PRIVATE_KEY_FILE)) : null
   // one secret for one-time codes and staff sessions (random per run when OTP_SECRET is not set: sessions then end on restart)
   const secret = config.OTP_SECRET ?? randomBytes(32).toString('hex')
   await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production'))
