@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
 import { connectDb, type Database } from './db.js'
@@ -22,9 +23,9 @@ const stop = async () => { await app.close(); await database?.close(); process.e
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 
-// In a cloud container (DigitalOcean App Platform and other Kubernetes hosts) 127.0.0.1 cannot be reached by the
-// platform's health check or router, so listen on every interface there.
-const inContainer = Boolean(process.env['KUBERNETES_SERVICE_HOST'])
+// In a cloud container 127.0.0.1 cannot be reached by the platform's health check or router, so listen on every
+// interface there. DigitalOcean App Platform (and other buildpack hosts) run the app from /workspace.
+const inContainer = Boolean(process.env['KUBERNETES_SERVICE_HOST']) || process.cwd() === '/workspace' || existsSync('/workspace/package.json') || existsSync('/.dockerenv')
 const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.HOST)
 if (inContainer && loopback) console.warn(`HOST=${config.HOST} is unreachable in a cloud container: listening on 0.0.0.0 instead.`)
 await app.listen({ port: config.PORT, host: inContainer && loopback ? '0.0.0.0' : config.HOST })
