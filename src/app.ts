@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import type { Config } from './config.js'
 import type { Database } from './db.js'
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadSigner, makeSigner, pemFromEnv, type LicenceSigner } from './lib/licence.js'
@@ -29,6 +30,21 @@ declare module 'fastify' {
   }
 }
 
+/** The licence signer from LICENCE_PRIVATE_KEY, else LICENCE_PRIVATE_KEY_FILE. A FILE value that is no existing file
+ *  but looks like a key (no path separator, no .pem) is taken as the key itself: an easy mix-up on cloud hosts. */
+function licenceSigner(config: Config): LicenceSigner | null {
+  if (config.LICENCE_PRIVATE_KEY) return makeSigner(pemFromEnv(config.LICENCE_PRIVATE_KEY))
+  const file = config.LICENCE_PRIVATE_KEY_FILE
+  if (!file) return null
+  const path = resolve(fileURLToPath(new URL('../', import.meta.url)), file)
+  if (existsSync(path)) return loadSigner(path)
+  if (file.includes('-----BEGIN') || !/[\\/]|\.pem$/i.test(file)) {
+    console.warn('LICENCE_PRIVATE_KEY_FILE holds the key itself, not a file name: using it as the key. Rename the variable to LICENCE_PRIVATE_KEY.')
+    return makeSigner(pemFromEnv(file))
+  }
+  throw new Error('LICENCE_PRIVATE_KEY_FILE: the licence key file was not found. On a cloud host put the key in LICENCE_PRIVATE_KEY instead.')
+}
+
 /** Builds the server without starting it, so tests can call it with app.inject(). */
 export interface AppOptions { messenger?: Messenger; signer?: LicenceSigner | null; emailDomainOk?: (email: string) => Promise<boolean> }
 
@@ -38,7 +54,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(cors, { origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()) })
   await app.register(healthRoutes)
   const messenger = options.messenger ?? makeMessenger(config)
-  const signer = options.signer !== undefined ? options.signer : config.LICENCE_PRIVATE_KEY ? makeSigner(pemFromEnv(config.LICENCE_PRIVATE_KEY)) : config.LICENCE_PRIVATE_KEY_FILE ? loadSigner(resolve(fileURLToPath(new URL('../', import.meta.url)), config.LICENCE_PRIVATE_KEY_FILE)) : null
+  const signer = options.signer !== undefined ? options.signer : licenceSigner(config)
   // one secret for one-time codes and staff sessions (random per run when OTP_SECRET is not set: sessions then end on restart)
   const secret = config.OTP_SECRET ?? randomBytes(32).toString('hex')
   await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production'))
