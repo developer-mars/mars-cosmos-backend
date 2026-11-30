@@ -6,7 +6,7 @@ import { requirePermission, sessionOf } from './admin.js'
 const METHODS = ['Cash', 'UPI', 'Bank transfer', 'Cheque', 'Card'] as const
 
 const NewBody = z.object({
-  tenantId: z.string().min(8, 'Choose a shop.'),
+  shopId: z.string().min(8, 'Choose a shop.'),
   amount: z.coerce.number({ invalid_type_error: 'Type the amount in whole rupees.' }).int('Type the amount in whole rupees.').min(1, 'The amount must be at least ₹1.').max(10_000_000, 'That amount is too high.'),
   description: z.string().trim().min(2, 'Say what the invoice is for.').max(120, 'The description is too long.'),
   dueDays: z.coerce.number().int().min(0).max(365).default(15)
@@ -27,13 +27,13 @@ export function paymentRoutes(secret: string) {
     const list = async () => {
       const db = app.database!.db
       const [invoices, shops] = await Promise.all([db.collection('invoices').find({}).sort({ issuedAt: -1, no: -1 }).toArray(), db.collection('shops').find({}).toArray()])
-      const name = new Map(shops.map((s) => [s['tenantId'] as string, s['name'] as string]))
+      const name = new Map(shops.map((s) => [s['shopId'] as string, s['name'] as string]))
       const now = Date.now()
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
       const rows = invoices.map((i) => {
         const status: Status = i['status'] === 'paid' ? 'Paid' : i['status'] === 'cancelled' ? 'Cancelled' : (i['dueAt'] as Date).getTime() < now ? 'Overdue' : 'Due'
         return {
-          id: i['id'] as string, no: i['no'] as string, tenantId: i['tenantId'] as string, shop: name.get(i['tenantId']) ?? '—',
+          id: i['id'] as string, no: i['no'] as string, shopId: i['shopId'] as string, shop: name.get(i['shopId']) ?? '—',
           amount: i['amount'] as number, description: (i['description'] as string | undefined) ?? '', status,
           issuedAt: (i['issuedAt'] as Date).toISOString(), dueAt: (i['dueAt'] as Date).toISOString(),
           paidAt: i['paidAt'] ? (i['paidAt'] as Date).toISOString() : null, method: (i['method'] as string | undefined) ?? null, reference: (i['reference'] as string | undefined) ?? null
@@ -64,8 +64,8 @@ export function paymentRoutes(secret: string) {
       const p = NewBody.safeParse(req.body)
       if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Check the values.' })
       const db = app.database.db
-      if (!(await db.collection('shops').findOne({ tenantId: p.data.tenantId }))) return reply.code(404).send({ error: 'No such shop.' })
-      const inv = await createInvoice(db, { tenantId: p.data.tenantId, amount: p.data.amount, description: p.data.description, dueDays: p.data.dueDays, by: sessionOf(secret, req)!.name })
+      if (!(await db.collection('shops').findOne({ shopId: p.data.shopId }))) return reply.code(404).send({ error: 'No such shop.' })
+      const inv = await createInvoice(db, { shopId: p.data.shopId, amount: p.data.amount, description: p.data.description, dueDays: p.data.dueDays, by: sessionOf(secret, req)!.name })
       return reply.code(201).send({ ...(await list()), created: inv.no })
     })
 
@@ -87,7 +87,7 @@ export function paymentRoutes(secret: string) {
         const exists = await db.collection('invoices').findOne({ id: req.params.id })
         return reply.code(exists ? 409 : 404).send({ error: exists ? 'This invoice is already paid or cancelled.' : 'No such invoice.' })
       }
-      await db.collection('audit_log').insertOne({ tenantId: before['tenantId'], action: 'invoice_paid', at: new Date(), by, details: { no: before['no'], amount: `₹${(before['amount'] as number).toLocaleString('en-IN')}`, method: p.data.method } })
+      await db.collection('audit_log').insertOne({ shopId: before['shopId'], action: 'invoice_paid', at: new Date(), by, details: { no: before['no'], amount: `₹${(before['amount'] as number).toLocaleString('en-IN')}`, method: p.data.method } })
       return list()
     })
 
@@ -101,7 +101,7 @@ export function paymentRoutes(secret: string) {
         const exists = await db.collection('invoices').findOne({ id: req.params.id })
         return reply.code(exists ? 409 : 404).send({ error: exists ? 'Only an unpaid invoice can be cancelled.' : 'No such invoice.' })
       }
-      await db.collection('audit_log').insertOne({ tenantId: before['tenantId'], action: 'invoice_cancelled', at: new Date(), by, details: { no: before['no'] } })
+      await db.collection('audit_log').insertOne({ shopId: before['shopId'], action: 'invoice_cancelled', at: new Date(), by, details: { no: before['no'] } })
       return list()
     })
   }

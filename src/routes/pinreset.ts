@@ -46,14 +46,14 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
     async function identify(db: Db, key: string, machine: string) {
       const k = await db.collection('activation_keys').findOne({ key })
       if (!k || k['status'] !== 'activated' || k['machineId'] !== machine) return null
-      const tenantId = k['tenantId'] as string
-      const shop = await db.collection('shops').findOne({ tenantId })
-      const owner = await db.collection('owners').findOne({ tenantId })
+      const shopId = k['shopId'] as string
+      const shop = await db.collection('shops').findOne({ shopId })
+      const owner = await db.collection('owners').findOne({ shopId })
       if (!shop || !owner) return null
-      return { tenantId, shop, owner }
+      return { shopId, shop, owner }
     }
-    const log = (db: Db, tenantId: string, action: string, details: Record<string, unknown> = {}) =>
-      db.collection('audit_log').insertOne({ tenantId, action, at: new Date(), details })
+    const log = (db: Db, shopId: string, action: string, details: Record<string, unknown> = {}) =>
+      db.collection('audit_log').insertOne({ shopId, action, at: new Date(), details })
 
     // the page the emailed link opens: one self-contained HTML file, so no separate web server has to be running
     app.get('/reset-pin', async (_req, reply) => reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send(RESET_PAGE))
@@ -67,11 +67,11 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
       const who = await identify(db, key, machine)
       if (!who) return reply.code(403).send({ error: NOT_ACTIVATED })
       if (who.shop['status'] === 'suspended') return reply.code(403).send({ error: 'This shop is suspended. Contact MARS support.' })
-      const { tenantId } = who
+      const { shopId } = who
       const pins = db.collection('pin_resets')
 
       const now = new Date()
-      const recent = await db.collection('audit_log').countDocuments({ tenantId, action: 'pin_reset_email_sent', at: { $gt: new Date(now.getTime() - HOUR) } })
+      const recent = await db.collection('audit_log').countDocuments({ shopId, action: 'pin_reset_email_sent', at: { $gt: new Date(now.getTime() - HOUR) } })
       if (recent >= MAX_EMAILS_PER_HOUR) return reply.code(429).send({ error: 'Too many reset emails for this shop. Try again in an hour.' })
 
       const token = newToken()
@@ -79,15 +79,15 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
       const expiresAt = new Date(now.getTime() + RESET_MINUTES * 60_000)
       let id: string
       if (resend && resetId) {
-        const cur = await pins.findOne({ resetId, tenantId, machineId: machine, status: 'pending', expiresAt: { $gt: now } })
+        const cur = await pins.findOne({ resetId, shopId, machineId: machine, status: 'pending', expiresAt: { $gt: now } })
         if (!cur) return reply.code(400).send({ error: 'This reset is no longer open. Start the PIN reset again.' })
         if ((cur['sendCount'] ?? 1) >= MAX_SENDS) return reply.code(429).send({ error: 'The email was already sent three times. Check the inbox and the spam folder, or try again later.' })
         await pins.updateOne({ resetId }, { $set: { tokenHash, expiresAt, lastSentAt: now }, $inc: { sendCount: 1 } })
         id = resetId
       } else {
-        await pins.updateMany({ tenantId, status: 'pending' }, { $set: { status: 'expired' } }) // an older link stops working
+        await pins.updateMany({ shopId, status: 'pending' }, { $set: { status: 'expired' } }) // an older link stops working
         id = randomBytes(12).toString('hex')
-        await pins.insertOne({ resetId: id, tenantId, tokenHash, machineId: machine, status: 'pending', sendCount: 1, expiresAt, lastSentAt: now, createdAt: now })
+        await pins.insertOne({ resetId: id, shopId, tokenHash, machineId: machine, status: 'pending', sendCount: 1, expiresAt, lastSentAt: now, createdAt: now })
       }
 
       const email = String(who.owner['email'])
@@ -98,7 +98,7 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
         await pins.updateOne({ resetId: id }, { $set: { status: 'expired' } })
         return reply.code(502).send({ error: 'The email could not be sent. Try again in a moment.' })
       }
-      await log(db, tenantId, 'pin_reset_email_sent', { resend: !!resend })
+      await log(db, shopId, 'pin_reset_email_sent', { resend: !!resend })
       return { resetId: id, emailHint: maskEmail(email), expiresInSec: RESET_MINUTES * 60 }
     })
 
@@ -108,7 +108,7 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
       const token = String((req.query as Record<string, unknown>)['token'] ?? '')
       const doc = token.length >= 20 ? await db.collection('pin_resets').findOne({ tokenHash: hashToken(secret, token), status: 'pending', expiresAt: { $gt: new Date() } }) : null
       if (!doc) return reply.code(410).send({ error: DEAD_LINK })
-      const shop = await db.collection('shops').findOne({ tenantId: doc['tenantId'] })
+      const shop = await db.collection('shops').findOne({ shopId: doc['shopId'] })
       return { shop: shop?.['name'] ?? '', minutesLeft: Math.max(1, Math.ceil((doc['expiresAt'].getTime() - Date.now()) / 60_000)) }
     })
 
@@ -127,11 +127,11 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
         { $set: { status: 'ready', usedAt: now, newPinHash } }
       )
       if (!doc) return reply.code(410).send({ error: DEAD_LINK })
-      const tenantId = doc['tenantId'] as string
-      await db.collection('owners').updateOne({ tenantId }, { $set: { pinHash: newPinHash, pinUpdatedAt: now, updatedAt: now } })
-      await log(db, tenantId, 'pin_reset_completed')
-      const owner = await db.collection('owners').findOne({ tenantId })
-      const shop = await db.collection('shops').findOne({ tenantId })
+      const shopId = doc['shopId'] as string
+      await db.collection('owners').updateOne({ shopId }, { $set: { pinHash: newPinHash, pinUpdatedAt: now, updatedAt: now } })
+      await log(db, shopId, 'pin_reset_completed')
+      const owner = await db.collection('owners').findOne({ shopId })
+      const shop = await db.collection('shops').findOne({ shopId })
       if (owner) await messenger.sendPinChangedEmail(String(owner['email']), String(shop?.['name'] ?? '')).catch((e: unknown) => app.log.error({ err: e instanceof Error ? e.message : e }, 'pin changed email failed'))
       return { ok: true }
     })
@@ -143,7 +143,7 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
       if (!q.success) return reply.code(400).send({ error: NOT_ACTIVATED })
       const who = await identify(db, q.data.key, q.data.machine)
       if (!who) return reply.code(403).send({ error: NOT_ACTIVATED })
-      const doc = await db.collection('pin_resets').findOne({ resetId: q.data.resetId, tenantId: who.tenantId, machineId: q.data.machine })
+      const doc = await db.collection('pin_resets').findOne({ resetId: q.data.resetId, shopId: who.shopId, machineId: q.data.machine })
       if (!doc) return { status: 'expired' }
       if (doc['status'] === 'ready') return { status: 'ready', pinHash: doc['newPinHash'] }
       if (doc['status'] === 'pending' && doc['expiresAt'] > new Date()) return { status: 'waiting' }
@@ -158,10 +158,10 @@ export function pinResetRoutes(deps: { config: Config; messenger: Messenger; sec
       const who = await identify(db, b.data.key, b.data.machine)
       if (!who) return reply.code(403).send({ error: NOT_ACTIVATED })
       const r = await db.collection('pin_resets').updateOne(
-        { resetId: b.data.resetId, tenantId: who.tenantId, machineId: b.data.machine, status: 'ready' },
+        { resetId: b.data.resetId, shopId: who.shopId, machineId: b.data.machine, status: 'ready' },
         { $set: { status: 'applied', appliedAt: new Date() }, $unset: { newPinHash: '' } } // the hash only waits here until the PC has it
       )
-      if (r.matchedCount) await log(db, who.tenantId, 'pin_reset_applied', { machineId: b.data.machine })
+      if (r.matchedCount) await log(db, who.shopId, 'pin_reset_applied', { machineId: b.data.machine })
       return { ok: true }
     })
   }

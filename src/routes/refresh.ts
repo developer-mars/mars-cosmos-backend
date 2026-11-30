@@ -30,13 +30,13 @@ export function refreshRoutes(signer: LicenceSigner | null) {
       if (doc['status'] !== 'activated' || doc['machineId'] !== machine) return reply.code(403).send({ error: 'This licence belongs to another PC. Contact MARS support.' })
       if (!doc['licenceIssued'] || !doc['licenceExpires']) return reply.code(500).send({ error: 'This licence record is incomplete. Contact MARS support.' })
 
-      const tenantId = doc['tenantId'] as string
-      const shop = await db.collection('shops').findOne({ tenantId })
+      const shopId = doc['shopId'] as string
+      const shop = await db.collection('shops').findOne({ shopId })
       if (!shop) return reply.code(500).send({ error: 'This shop record is incomplete. Contact MARS support.' })
       if (shop['status'] === 'suspended') return reply.code(403).send({ error: 'This shop is suspended. Contact MARS support.' })
 
       const now = new Date()
-      await db.collection('devices').updateOne({ tenantId, machineId: machine }, { $set: { key, lastCheckAt: now }, $setOnInsert: { activatedAt: now } }, { upsert: true })
+      await db.collection('devices').updateOne({ shopId, machineId: machine }, { $set: { key, lastCheckAt: now }, $setOnInsert: { activatedAt: now } }, { upsert: true })
       const licence = signer({
         v: 1, key, machine, shop: shop['name'], plan: shop['plan'], mode: shop['mode'], counters: shop['counters'] ?? 1,
         kind: 'full', expires: doc['licenceExpires'] as string, issued: doc['licenceIssued'] as string

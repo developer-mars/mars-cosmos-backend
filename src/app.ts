@@ -20,6 +20,7 @@ import { shopRoutes } from './routes/shop.js'
 import { pinResetRoutes } from './routes/pinreset.js'
 import { plannedRoutes } from './routes/planned.js'
 import { refreshRoutes } from './routes/refresh.js'
+import { cloudBackupRoutes } from './routes/cloudbackup.js'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -37,7 +38,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(cors, { origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()) })
   await app.register(healthRoutes)
   const messenger = options.messenger ?? makeMessenger(config)
-  const signer = options.signer !== undefined ? options.signer : config.LICENCE_PRIVATE_KEY_FILE ? loadSigner(resolve(fileURLToPath(new URL('../../', import.meta.url)), config.LICENCE_PRIVATE_KEY_FILE)) : null
+  const signer = options.signer !== undefined ? options.signer : config.LICENCE_PRIVATE_KEY_FILE ? loadSigner(resolve(fileURLToPath(new URL('../', import.meta.url)), config.LICENCE_PRIVATE_KEY_FILE)) : null
   // one secret for one-time codes and staff sessions (random per run when OTP_SECRET is not set: sessions then end on restart)
   const secret = config.OTP_SECRET ?? randomBytes(32).toString('hex')
   await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production'))
@@ -51,6 +52,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(activateRoutes(config, signer))
   await app.register(pinResetRoutes({ config, messenger, secret }))
   await app.register(refreshRoutes(signer))
+  await app.register(cloudBackupRoutes())
   await app.register(plannedRoutes)
   return app
 }

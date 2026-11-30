@@ -23,19 +23,19 @@ export function shopRoutes(secret: string, messenger: Messenger) {
     const view = { preHandler: requirePermission(secret, 'shops') }
     const manage = { preHandler: requirePermission(secret, 'onboard') }
 
-    const detail = async (tenantId: string, fullKeys: boolean) => {
+    const detail = async (shopId: string, fullKeys: boolean) => {
       const db = app.database!.db
-      const shop = await db.collection('shops').findOne({ tenantId })
+      const shop = await db.collection('shops').findOne({ shopId })
       if (!shop) return null
       const now = Date.now()
       const [owner, keys, devices, row] = await Promise.all([
-        db.collection('owners').findOne({ tenantId }),
-        db.collection('activation_keys').find({ tenantId }).sort({ issuedAt: -1 }).toArray(),
-        db.collection('devices').find({ tenantId }).toArray(),
-        shopRows(db, now).then((rows) => rows.find((r) => r.tenantId === tenantId))
+        db.collection('owners').findOne({ shopId }),
+        db.collection('activation_keys').find({ shopId }).sort({ issuedAt: -1 }).toArray(),
+        db.collection('devices').find({ shopId }).toArray(),
+        shopRows(db, now).then((rows) => rows.find((r) => r.shopId === shopId))
       ])
       return {
-        tenantId, name: shop['name'], status: row?.status ?? 'Waiting', planName: row?.planName ?? shop['plan'], expires: row?.expires ?? null,
+        shopId, name: shop['name'], status: row?.status ?? 'Waiting', planName: row?.planName ?? shop['plan'], expires: row?.expires ?? null,
         contactNumber: shop['contactNumber'], gstin: shop['gstin'] ?? null, description: shop['description'] ?? null,
         address: shop['address'], mode: shop['mode'], counters: shop['counters'] ?? 1, createdAt: (shop['createdAt'] as Date | undefined)?.toISOString() ?? null,
         owner: owner ? { fullName: owner['fullName'], mobile: owner['mobile'], email: owner['email'] } : null,
@@ -59,22 +59,22 @@ export function shopRoutes(secret: string, messenger: Messenger) {
       return { name: (u?.['name'] as string | undefined) ?? s.name, role: (u?.['role'] as string | undefined) ?? s.role }
     }
 
-    // GET /v1/admin/shops/:tenantId
-    app.get<{ Params: { tenantId: string } }>('/v1/admin/shops/:tenantId', view, async (req, reply) => {
+    // GET /v1/admin/shops/:shopId
+    app.get<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId', view, async (req, reply) => {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
-      const d = await detail(req.params.tenantId, can((await roleOf(req)).role, 'onboard'))
+      const d = await detail(req.params.shopId, can((await roleOf(req)).role, 'onboard'))
       return d ?? reply.code(404).send({ error: 'No such shop.' })
     })
 
-    // POST /v1/admin/shops/:tenantId/key/resend: email the current key to the owner again
-    app.post<{ Params: { tenantId: string } }>('/v1/admin/shops/:tenantId/key/resend', manage, async (req, reply) => {
+    // POST /v1/admin/shops/:shopId/key/resend: email the current key to the owner again
+    app.post<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId/key/resend', manage, async (req, reply) => {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
       const db = app.database.db
-      const { tenantId } = req.params
-      const [shop, owner] = await Promise.all([db.collection('shops').findOne({ tenantId }), db.collection('owners').findOne({ tenantId })])
+      const { shopId } = req.params
+      const [shop, owner] = await Promise.all([db.collection('shops').findOne({ shopId }), db.collection('owners').findOne({ shopId })])
       if (!shop || !owner) return reply.code(404).send({ error: 'No such shop.' })
       const now = new Date()
-      const k = await db.collection('activation_keys').findOne({ tenantId, status: 'issued', expiresAt: { $gt: now } }, { sort: { issuedAt: -1 } })
+      const k = await db.collection('activation_keys').findOne({ shopId, status: 'issued', expiresAt: { $gt: now } }, { sort: { issuedAt: -1 } })
       if (!k) return reply.code(409).send({ error: 'There is no unused key to send. Issue a new key.' })
       try {
         await messenger.sendActivationKeyEmail(owner['email'], shop['name'], k['key'])
@@ -82,29 +82,29 @@ export function shopRoutes(secret: string, messenger: Messenger) {
         return reply.code(502).send({ error: 'The email could not be sent: ' + (e instanceof Error ? e.message : String(e)).slice(0, 150) })
       }
       await db.collection('activation_keys').updateOne({ key: k['key'] }, { $set: { whatsapp: { status: 'sent', sentAt: now } } })
-      await db.collection('audit_log').insertOne({ tenantId, action: 'key_emailed', at: now, by: (await roleOf(req)).name, details: { key: maskKey(k['key']) } })
-      return detail(tenantId, true)
+      await db.collection('audit_log').insertOne({ shopId, action: 'key_emailed', at: now, by: (await roleOf(req)).name, details: { key: maskKey(k['key']) } })
+      return detail(shopId, true)
     })
 
-    // POST /v1/admin/shops/:tenantId/key/new: a fresh key, emailed to the owner. Unused keys are cancelled;
+    // POST /v1/admin/shops/:shopId/key/new: a fresh key, emailed to the owner. Unused keys are cancelled;
     // a key already activated on a PC is left alone, so that PC keeps its licence.
-    app.post<{ Params: { tenantId: string } }>('/v1/admin/shops/:tenantId/key/new', manage, async (req, reply) => {
+    app.post<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId/key/new', manage, async (req, reply) => {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
       const db = app.database.db
-      const { tenantId } = req.params
-      const [shop, owner] = await Promise.all([db.collection('shops').findOne({ tenantId }), db.collection('owners').findOne({ tenantId })])
+      const { shopId } = req.params
+      const [shop, owner] = await Promise.all([db.collection('shops').findOne({ shopId }), db.collection('owners').findOne({ shopId })])
       if (!shop || !owner) return reply.code(404).send({ error: 'No such shop.' })
       if (shop['status'] === 'suspended') return reply.code(409).send({ error: 'This shop is suspended. Switch it back on before issuing a key.' })
       const now = new Date()
-      const last = await db.collection('activation_keys').findOne({ tenantId }, { sort: { issuedAt: -1 } })
-      await db.collection('activation_keys').updateMany({ tenantId, status: 'issued' }, { $set: { status: 'revoked' } })
+      const last = await db.collection('activation_keys').findOne({ shopId }, { sort: { issuedAt: -1 } })
+      await db.collection('activation_keys').updateMany({ shopId, status: 'issued' }, { $set: { status: 'revoked' } })
       const key = newActivationKey()
       await db.collection('activation_keys').insertOne({
-        key, tenantId, mobile: owner['mobile'], status: 'issued', whatsapp: { status: 'queued' },
+        key, shopId, mobile: owner['mobile'], status: 'issued', whatsapp: { status: 'queued' },
         licenceDays: (last?.['licenceDays'] as number | undefined) ?? 365, issuedAt: now, expiresAt: new Date(now.getTime() + KEY_VALID_DAYS * DAY)
       })
       const by = (await roleOf(req)).name
-      await db.collection('audit_log').insertOne({ tenantId, action: 'key_issued', at: now, by, details: { key: maskKey(key) } })
+      await db.collection('audit_log').insertOne({ shopId, action: 'key_issued', at: now, by, details: { key: maskKey(key) } })
       let emailed = true
       try {
         await messenger.sendActivationKeyEmail(owner['email'], shop['name'], key)
@@ -113,7 +113,7 @@ export function shopRoutes(secret: string, messenger: Messenger) {
         emailed = false
         await db.collection('activation_keys').updateOne({ key }, { $set: { whatsapp: { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 200) } } })
       }
-      return { ...(await detail(tenantId, true)), emailed }
+      return { ...(await detail(shopId, true)), emailed }
     })
   }
 }

@@ -32,13 +32,13 @@ const detailText = (d: unknown): string =>
 export interface AuditRow { id: string; at: string; by: string; action: string; shop: string | null; details: string }
 
 /** One stored entry as a table row. Entries written by the app (no `by`) show "Shop". */
-export function auditRow(a: Record<string, any>, shopName: (tenantId: string) => string | undefined): AuditRow {
+export function auditRow(a: Record<string, any>, shopName: (shopId: string) => string | undefined): AuditRow {
   return {
     id: String(a['_id']),
     at: (a['at'] as Date).toISOString(),
     by: (a['by'] as string | undefined) ?? (a['action'] === 'shop_onboarded' ? 'Staff' : 'Shop'),
     action: actionLabel(String(a['action'])),
-    shop: a['tenantId'] ? shopName(a['tenantId']) ?? null : null,
+    shop: a['shopId'] ? shopName(a['shopId']) ?? null : null,
     details: detailText(a['details'])
   }
 }

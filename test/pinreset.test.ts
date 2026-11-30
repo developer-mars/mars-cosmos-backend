@@ -9,7 +9,7 @@ process.env['NODE_ENV'] = 'test'
 
 const KEY = 'MARS-2HZ6-SSVD-QM4Z'
 const MACHINE = 'AAAABBBBCCCCDDDDEEEEFFFF00001111'
-const TENANT = '3ccb878e-d2b5-479f-af5d-ef49054f7d61'
+const SHOP_ID = '3ccb878e-d2b5-479f-af5d-ef49054f7d61'
 
 /** The app's own check (mars-pos-desktop src/main/services/pin.ts), repeated here so the format the server hands over is proven compatible. */
 function appVerify(pin: string, stored: string): boolean {
@@ -29,9 +29,9 @@ function setup(opts: { mailFails?: boolean } = {}) {
   }
   const database = fakeDatabase()
   const now = new Date()
-  void database.c('shops').insertOne({ tenantId: TENANT, name: 'Mars', status: 'active', plan: 'Starter', mode: 'cloud' })
-  void database.c('owners').insertOne({ tenantId: TENANT, fullName: 'Nikhil Joshi', mobile: '6784934853', email: 'nikhil.joshi@gmail.com', passwordHash: 'x', createdAt: now })
-  void database.c('activation_keys').insertOne({ key: KEY, tenantId: TENANT, mobile: '6784934853', status: 'activated', machineId: MACHINE, issuedAt: now })
+  void database.c('shops').insertOne({ shopId: SHOP_ID, name: 'Mars', status: 'active', plan: 'Starter', mode: 'cloud' })
+  void database.c('owners').insertOne({ shopId: SHOP_ID, fullName: 'Nikhil Joshi', mobile: '6784934853', email: 'nikhil.joshi@gmail.com', passwordHash: 'x', createdAt: now })
+  void database.c('activation_keys').insertOne({ key: KEY, shopId: SHOP_ID, mobile: '6784934853', status: 'activated', machineId: MACHINE, issuedAt: now })
   const config = loadConfig({ OTP_SECRET: 'test-secret', WEB_URL: 'https://admin.example.com' })
   return { mails, database, build: () => buildApp(config, database, { messenger, signer: null }) }
 }
@@ -72,7 +72,7 @@ describe('owner forgot PIN: request', () => {
   })
 
   it('a suspended shop gets no email', async () => {
-    await s.database.c('shops').updateOne({ tenantId: TENANT }, { $set: { status: 'suspended' } })
+    await s.database.c('shops').updateOne({ shopId: SHOP_ID }, { $set: { status: 'suspended' } })
     expect((await request(await s.build())).statusCode).toBe(403)
     expect(s.mails).toHaveLength(0)
   })
@@ -191,9 +191,9 @@ describe('the reset page', () => {
     const mails: string[] = []
     const database = fakeDatabase()
     const now = new Date()
-    void database.c('shops').insertOne({ tenantId: TENANT, name: 'Mars', status: 'active', plan: 'Starter', mode: 'cloud' })
-    void database.c('owners').insertOne({ tenantId: TENANT, fullName: 'N', mobile: '6784934853', email: 'a@b.co', passwordHash: 'x', createdAt: now })
-    void database.c('activation_keys').insertOne({ key: KEY, tenantId: TENANT, mobile: '6784934853', status: 'activated', machineId: MACHINE, issuedAt: now })
+    void database.c('shops').insertOne({ shopId: SHOP_ID, name: 'Mars', status: 'active', plan: 'Starter', mode: 'cloud' })
+    void database.c('owners').insertOne({ shopId: SHOP_ID, fullName: 'N', mobile: '6784934853', email: 'a@b.co', passwordHash: 'x', createdAt: now })
+    void database.c('activation_keys').insertOne({ key: KEY, shopId: SHOP_ID, mobile: '6784934853', status: 'activated', machineId: MACHINE, issuedAt: now })
     const messenger: Messenger = {
       async sendCode() { /* unused */ }, async sendActivationKey() { return {} }, async sendActivationKeyEmail() { return {} },
       async sendPinResetEmail(_to, _shop, link) { mails.push(link) }, async sendPinChangedEmail() { /* unused */ }

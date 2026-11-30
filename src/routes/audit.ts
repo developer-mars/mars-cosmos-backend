@@ -22,7 +22,7 @@ export function auditRoutes(secret: string) {
       const { q, before, limit } = p.data
       const db = app.database.db
       const shops = await db.collection('shops').find({}).toArray()
-      const name = new Map(shops.map((s) => [s['tenantId'] as string, s['name'] as string]))
+      const name = new Map(shops.map((s) => [s['shopId'] as string, s['name'] as string]))
 
       const filter: Record<string, unknown> = {}
       if (q) {
@@ -30,7 +30,7 @@ export function auditRoutes(secret: string) {
         filter['$or'] = [
           { by: { $regex: re } },
           { action: { $in: actionsMatching(q) } },
-          { tenantId: { $in: shops.filter((s) => re.test(s['name'])).map((s) => s['tenantId']) } },
+          { shopId: { $in: shops.filter((s) => re.test(s['name'])).map((s) => s['shopId']) } },
           { 'details.name': { $regex: re } },
           { 'details.plan': { $regex: re } }
         ]

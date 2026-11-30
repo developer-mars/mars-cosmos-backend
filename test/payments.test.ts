@@ -12,7 +12,7 @@ const ADMIN = as('Admin')
 async function setup() {
   const database = fakeDatabase()
   const app = await buildApp(loadConfig({ OTP_SECRET: 'test-secret' }), database, { signer: null })
-  await database.c('shops').insertOne({ tenantId: 'tenant-0001', name: 'Raj Fashion', status: 'active', plan: 'smart' })
+  await database.c('shops').insertOne({ shopId: 'shop-0001', name: 'Raj Fashion', status: 'active', plan: 'smart' })
   const call = (method: string, url: string, cookie: string, payload?: unknown) => app.inject({ method: method as any, url, headers: { cookie }, ...(payload ? { payload } : {}) })
   return { database, call }
 }
@@ -34,10 +34,10 @@ describe('payments', () => {
 
   it('raises an invoice, records its payment once, and keeps totals', async () => {
     const { call, database } = await setup()
-    expect((await call('POST', '/v1/admin/payments', ADMIN, { tenantId: 'tenant-0001', amount: 0, description: 'x' })).statusCode).toBe(400)
-    expect((await call('POST', '/v1/admin/payments', ADMIN, { tenantId: 'nobody-0000', amount: 100, description: 'Renewal' })).statusCode).toBe(404)
-    const a = await call('POST', '/v1/admin/payments', ADMIN, { tenantId: 'tenant-0001', amount: 7999, description: 'Renewal 2027' })
-    const b = await call('POST', '/v1/admin/payments', ADMIN, { tenantId: 'tenant-0001', amount: 299, description: 'WhatsApp bill add-on', dueDays: 0 })
+    expect((await call('POST', '/v1/admin/payments', ADMIN, { shopId: 'shop-0001', amount: 0, description: 'x' })).statusCode).toBe(400)
+    expect((await call('POST', '/v1/admin/payments', ADMIN, { shopId: 'nobody-0000', amount: 100, description: 'Renewal' })).statusCode).toBe(404)
+    const a = await call('POST', '/v1/admin/payments', ADMIN, { shopId: 'shop-0001', amount: 7999, description: 'Renewal 2027' })
+    const b = await call('POST', '/v1/admin/payments', ADMIN, { shopId: 'shop-0001', amount: 299, description: 'WhatsApp bill add-on', dueDays: 0 })
     expect(a.statusCode).toBe(201)
     const fy = financialYear(new Date())
     expect(a.json().created).toBe(`MT/${fy}/0001`)
@@ -65,7 +65,7 @@ describe('payments', () => {
 
   it('shows an unpaid invoice past its due date as overdue', async () => {
     const { call, database } = await setup()
-    await database.c('invoices').insertOne({ id: 'old-1', no: 'MT/25-26/0007', tenantId: 'tenant-0001', amount: 4999, status: 'due', issuedAt: new Date(Date.now() - 40 * 864e5), dueAt: new Date(Date.now() - 25 * 864e5) })
+    await database.c('invoices').insertOne({ id: 'old-1', no: 'MT/25-26/0007', shopId: 'shop-0001', amount: 4999, status: 'due', issuedAt: new Date(Date.now() - 40 * 864e5), dueAt: new Date(Date.now() - 25 * 864e5) })
     const d = (await call('GET', '/v1/admin/payments', ADMIN)).json()
     expect(d.invoices[0].status).toBe('Overdue')
     expect(d.totals).toMatchObject({ overdue: 4999, overdueCount: 1 })

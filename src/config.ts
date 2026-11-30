@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 
 // .env lives at the project root, beside package.json (works from src/ and from dist/)
-loadEnv({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true })
+loadEnv({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true })
 
 const optional = z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined))
 

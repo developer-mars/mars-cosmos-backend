@@ -77,10 +77,10 @@ describe('switched-off staff', () => {
 describe('audit log', () => {
   it('pages newest first and searches who, action and shop', async () => {
     const { call, database } = await setup()
-    await database.c('shops').insertOne({ tenantId: 't1', name: 'Raj Fashion', status: 'active', plan: 'smart' })
+    await database.c('shops').insertOne({ shopId: 't1', name: 'Raj Fashion', status: 'active', plan: 'smart' })
     const log = database.c('audit_log')
     const t0 = Date.now()
-    for (let i = 0; i < 60; i++) await log.insertOne({ action: 'pin_reset_email_sent', tenantId: 't1', at: new Date(t0 - i * 60_000), details: { resend: false } })
+    for (let i = 0; i < 60; i++) await log.insertOne({ action: 'pin_reset_email_sent', shopId: 't1', at: new Date(t0 - i * 60_000), details: { resend: false } })
     await log.insertOne({ action: 'team_member_added', by: 'Boss', at: new Date(t0 + 1000), details: { name: 'Nikita', role: 'Sales' } })
 
     expect((await call('GET', '/v1/admin/audit', '')).statusCode).toBe(401)

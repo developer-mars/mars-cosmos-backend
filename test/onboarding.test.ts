@@ -260,7 +260,7 @@ describe('helpers', () => {
     expect(licenceDates(365, new Date('2026-01-01T10:00:00Z'))).toEqual({ issued: '2026-01-01', expires: '2026-12-31' })
   })
   it('does not leave the private key readable by accident', () => {
-    expect(readFileSync(new URL('../../.gitignore', import.meta.url), 'utf8')).toContain('*.pem')
+    expect(readFileSync(new URL('../.gitignore', import.meta.url), 'utf8')).toContain('*.pem')
   })
 })
 

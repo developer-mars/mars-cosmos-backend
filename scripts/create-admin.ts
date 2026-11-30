@@ -1,8 +1,8 @@
 /**
  * Creates (or resets the password of) a portal staff user.
- *   npm run admin:create -w server -- <email> <name> <role: Admin|Support|Sales>
+ *   npm run admin:create -- <email> <name> <role: Admin|Support|Sales>
  * The password is read from the ADMIN_PASSWORD environment variable, so it never lands in shell history or a file:
- *   PowerShell:  $env:ADMIN_PASSWORD='...'; npm run admin:create -w server -- admin@example.com "Admin" Admin
+ *   PowerShell:  $env:ADMIN_PASSWORD='...'; npm run admin:create -- admin@example.com "Admin" Admin
  * Only a scrypt hash is stored.
  */
 import { loadConfig } from '../src/config.js'
@@ -11,7 +11,7 @@ import { hashPassword } from '../src/lib/secrets.js'
 
 const [email, name, role] = process.argv.slice(2)
 const password = process.env['ADMIN_PASSWORD']
-if (!email || !name || !role || !password) { console.error('Usage: ADMIN_PASSWORD=... npm run admin:create -w server -- <email> <name> <Admin|Support|Sales>'); process.exit(1) }
+if (!email || !name || !role || !password) { console.error('Usage: ADMIN_PASSWORD=... npm run admin:create -- <email> <name> <Admin|Support|Sales>'); process.exit(1) }
 if (!['Admin', 'Support', 'Sales'].includes(role)) { console.error('Role must be Admin, Support or Sales.'); process.exit(1) }
 if (password.length < 8) { console.error('Use a password of at least 8 characters.'); process.exit(1) }
 

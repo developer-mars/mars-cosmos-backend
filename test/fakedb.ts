@@ -15,6 +15,7 @@ function matches(d: Doc, f: Doc): boolean {
         if (op === '$lt') return val < arg
         if (op === '$regex') return typeof val === 'string' && (arg as RegExp).test(val)
         if (op === '$in') return (arg as unknown[]).includes(val)
+        if (op === '$ne') return val !== arg
         if (op === '$exists') return (val !== undefined) === arg
         throw new Error('fake db: unsupported operator ' + op)
       })
@@ -29,6 +30,8 @@ function update(d: Doc, u: Doc): void {
   for (const [k, n] of Object.entries(u['$inc'] ?? {})) d[k] = (d[k] ?? 0) + (n as number)
 }
 
+let seq = 0
+
 export class FakeCollection {
   docs: Doc[] = []
   constructor(private uniques: string[] = []) {}
@@ -38,18 +41,20 @@ export class FakeCollection {
     if (sk) r = [...r].sort((a, b) => (a[sk] - b[sk]) * (dir as number))
     return r[0] ?? null
   }
-  find(f: Doc) {
+  find(f: Doc, o?: { projection?: Doc }) {
     let r = this.docs.filter((d) => matches(d, f))
+    const hide = Object.entries(o?.projection ?? {}).filter(([, v]) => v === 0).map(([k]) => k)
     const cursor = {
+      skip(n: number) { r = r.slice(n); return cursor },
       sort(s: Doc) { const [k, dir] = Object.entries(s)[0]!; r = [...r].sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * (dir as number)); return cursor },
       limit(n: number) { r = r.slice(0, n); return cursor },
-      async toArray() { return r }
+      async toArray() { return hide.length ? r.map((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !hide.includes(k)))) : r }
     }
     return cursor
   }
   async insertOne(d: Doc) {
     for (const u of this.uniques) if (d[u] !== undefined && this.docs.some((x) => x[u] === d[u])) throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 })
-    const doc = { _id: randomUUID(), ...d }
+    const doc = { _id: String(++seq).padStart(12, '0') + randomUUID().slice(0, 8), ...d }
     this.docs.push(doc)
     return { insertedId: doc._id }
   }
@@ -74,13 +79,16 @@ export class FakeCollection {
   }
   async countDocuments(f: Doc) { return this.docs.filter((d) => matches(d, f)).length }
   async deleteOne(f: Doc) { const i = this.docs.findIndex((d) => matches(d, f)); if (i >= 0) this.docs.splice(i, 1); return { deletedCount: i >= 0 ? 1 : 0 } }
+  async insertMany(ds: Doc[]) { for (const d of ds) await this.insertOne(d); return { insertedCount: ds.length } }
+  async createIndex() { return "ix" }
   async deleteMany(f: Doc) { const n = this.docs.length; this.docs = this.docs.filter((d) => !matches(d, f)); return { deletedCount: n - this.docs.length } }
 }
 
-const UNIQUE: Record<string, string[]> = { owners: ['mobile', 'email'], shops: ['tenantId'], activation_keys: ['key'] }
+const UNIQUE: Record<string, string[]> = { owners: ['mobile', 'email'], shops: ['shopId'], activation_keys: ['key'] }
 
 export function fakeDatabase(): Database & { c: (name: string) => FakeCollection } {
   const cols = new Map<string, FakeCollection>()
   const c = (name: string) => { if (!cols.has(name)) cols.set(name, new FakeCollection(UNIQUE[name])); return cols.get(name)! }
-  return { client: {} as never, db: { collection: c, command: async () => ({ ok: 1 }) } as never, close: async () => undefined, c }
+  const listCollections = () => ({ toArray: async () => [...cols.keys()].map((name) => ({ name })) })
+  return { client: {} as never, db: { collection: c, command: async () => ({ ok: 1 }), listCollections } as never, close: async () => undefined, c }
 }

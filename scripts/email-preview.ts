@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { activationKeyEmail, codeEmail, esc, pinChangedEmail, pinResetEmail } from '../src/lib/emailTemplates.js'
 
-/** Writes one page that shows every email the server sends, to look at or share: `npm run email:preview -w server -- <output file>` */
+/** Writes one page that shows every email the server sends, to look at or share: `npm run email:preview -- <output file>` */
 const out = process.argv[2] ?? 'email-preview.html'
 const mails = [
   ['Verification code', codeEmail('204815')],

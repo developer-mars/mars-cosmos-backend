@@ -2,7 +2,7 @@ import type { CreateIndexesOptions, Document, IndexSpecification } from 'mongodb
 
 /**
  * The MongoDB collections for onboarding: validators (JSON Schema) and indexes.
- * Names are snake_case plurals; fields inside documents are camelCase. `tenantId` is on every shop record.
+ * Names are snake_case plurals; fields inside documents are camelCase. `shopId` is on every shop record.
  * `npm run db:setup` creates what is missing and updates validators / indexes; it never deletes data.
  */
 export interface CollectionDef {
@@ -17,10 +17,10 @@ const key = str({ pattern: '^MARS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$' })
 const schema = (required: string[], properties: Document): Document => ({ $jsonSchema: { bsonType: 'object', required, properties: { _id: {}, ...properties } } })
 
 export const COLLECTIONS: Record<string, CollectionDef> = {
-  // one document per shop (the tenant)
+  // one document per shop
   shops: {
-    validator: schema(['tenantId', 'name', 'contactNumber', 'address', 'status', 'plan', 'mode', 'createdAt'], {
-      tenantId: str({ minLength: 8 }),
+    validator: schema(['shopId', 'name', 'contactNumber', 'address', 'status', 'plan', 'mode', 'createdAt'], {
+      shopId: str({ minLength: 8 }),
       name: str({ minLength: 2, maxLength: 80 }),
       description: str({ maxLength: 500 }),
       contactNumber: mobile,
@@ -33,13 +33,13 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
       plan: str(), mode: { enum: ['cloud', 'local'] }, counters: { bsonType: ['int', 'long'], minimum: 1 },
       createdAt: date, updatedAt: date
     }),
-    indexes: [[{ tenantId: 1 }, { unique: true }], [{ gstin: 1 }, { unique: true, partialFilterExpression: { gstin: { $type: 'string' } } }], [{ status: 1 }, {}]]
+    indexes: [[{ shopId: 1 }, { unique: true }], [{ gstin: 1 }, { unique: true, partialFilterExpression: { gstin: { $type: 'string' } } }], [{ status: 1 }, {}]]
   },
 
   // the shop owner: portal login + the app's owner. Passwords and PINs are only ever stored as hashes.
   owners: {
-    validator: schema(['tenantId', 'fullName', 'mobile', 'email', 'passwordHash', 'createdAt'], {
-      tenantId: str(), fullName: str({ minLength: 2, maxLength: 80 }),
+    validator: schema(['shopId', 'fullName', 'mobile', 'email', 'passwordHash', 'createdAt'], {
+      shopId: str(), fullName: str({ minLength: 2, maxLength: 80 }),
       mobile, mobileVerifiedAt: date,
       email: str({ pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$' }), emailVerifiedAt: date,
       passwordHash: str(),
@@ -47,7 +47,7 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
       pinHash: str(), pinUpdatedAt: date,
       createdAt: date, updatedAt: date
     }),
-    indexes: [[{ tenantId: 1 }, { unique: true }], [{ mobile: 1 }, { unique: true }], [{ email: 1 }, { unique: true }]]
+    indexes: [[{ shopId: 1 }, { unique: true }], [{ mobile: 1 }, { unique: true }], [{ email: 1 }, { unique: true }]]
   },
 
   // mobile / email verification codes: only a hash is kept, documents delete themselves after expiry
@@ -61,30 +61,30 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
 
   // the key sent to the owner on WhatsApp, entered once in the app
   activation_keys: {
-    validator: schema(['key', 'tenantId', 'mobile', 'status', 'issuedAt'], {
-      key, tenantId: str(), mobile,
+    validator: schema(['key', 'shopId', 'mobile', 'status', 'issuedAt'], {
+      key, shopId: str(), mobile,
       status: { enum: ['issued', 'activated', 'revoked'] },
       whatsapp: { bsonType: 'object', properties: { status: { enum: ['queued', 'sent', 'delivered', 'failed'] }, messageId: str(), sentAt: date, error: str() } },
       issuedAt: date, activatedAt: date, machineId: str(), expiresAt: date,
       licenceDays: { bsonType: ['int', 'long'], minimum: 1 }, licenceIssued: str(), licenceExpires: str(), failedAttempts: { bsonType: ['int', 'long'], minimum: 0 }
     }),
-    indexes: [[{ key: 1 }, { unique: true }], [{ tenantId: 1 }, {}]]
+    indexes: [[{ key: 1 }, { unique: true }], [{ shopId: 1 }, {}]]
   },
 
   // PCs a licence is activated on
   devices: {
-    validator: schema(['tenantId', 'key', 'machineId', 'activatedAt'], { tenantId: str(), key, machineId: str(), activatedAt: date, lastCheckAt: date, releasedAt: date }),
-    indexes: [[{ tenantId: 1, machineId: 1 }, { unique: true }], [{ key: 1 }, {}]]
+    validator: schema(['shopId', 'key', 'machineId', 'activatedAt'], { shopId: str(), key, machineId: str(), activatedAt: date, lastCheckAt: date, releasedAt: date }),
+    indexes: [[{ shopId: 1, machineId: 1 }, { unique: true }], [{ key: 1 }, {}]]
   },
 
   // forgot-PIN: the emailed token is stored as a hash; the new PIN hash waits here until the app applies it
   pin_resets: {
-    validator: schema(['tenantId', 'tokenHash', 'status', 'expiresAt', 'createdAt'], {
-      tenantId: str(), tokenHash: str(), machineId: str(),
+    validator: schema(['shopId', 'tokenHash', 'status', 'expiresAt', 'createdAt'], {
+      shopId: str(), tokenHash: str(), machineId: str(),
       status: { enum: ['pending', 'ready', 'applied', 'expired'] },
       newPinHash: str(), usedAt: date, appliedAt: date, expiresAt: date, createdAt: date
     }),
-    indexes: [[{ tokenHash: 1 }, { unique: true }], [{ tenantId: 1, status: 1 }, {}], [{ expiresAt: 1 }, { expireAfterSeconds: 86400 }]]
+    indexes: [[{ tokenHash: 1 }, { unique: true }], [{ shopId: 1, status: 1 }, {}], [{ expiresAt: 1 }, { expireAfterSeconds: 86400 }]]
   },
 
   // MARS staff who sign in to this portal (password only as a hash)
@@ -108,18 +108,18 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
 
   // invoices to shops (first one at onboarding, more from the Payments page); amounts in whole rupees
   invoices: {
-    validator: schema(['id', 'no', 'tenantId', 'amount', 'status', 'issuedAt', 'dueAt'], {
-      id: str(), no: str({ pattern: '^MT/[0-9]{2}-[0-9]{2}/[0-9]{4,}$' }), tenantId: str(),
+    validator: schema(['id', 'no', 'shopId', 'amount', 'status', 'issuedAt', 'dueAt'], {
+      id: str(), no: str({ pattern: '^MT/[0-9]{2}-[0-9]{2}/[0-9]{4,}$' }), shopId: str(),
       amount: { bsonType: ['int', 'long', 'double'], minimum: 0 }, description: str({ maxLength: 120 }),
       status: { enum: ['due', 'paid', 'cancelled'] },
       issuedAt: date, dueAt: date, paidAt: date, method: str(), reference: str({ maxLength: 80 }),
       createdBy: str(), paidBy: str(), cancelledBy: str(), createdAt: date, updatedAt: date
     }),
-    indexes: [[{ id: 1 }, { unique: true }], [{ no: 1 }, { unique: true }], [{ tenantId: 1, issuedAt: -1 }, {}], [{ status: 1, dueAt: 1 }, {}]]
+    indexes: [[{ id: 1 }, { unique: true }], [{ no: 1 }, { unique: true }], [{ shopId: 1, issuedAt: -1 }, {}], [{ status: 1, dueAt: 1 }, {}]]
   },
 
   audit_log: {
-    validator: schema(['action', 'at'], { tenantId: str(), action: str(), at: date, by: str(), details: { bsonType: 'object' } }),
-    indexes: [[{ tenantId: 1, at: -1 }, {}]]
+    validator: schema(['action', 'at'], { shopId: str(), action: str(), at: date, by: str(), details: { bsonType: 'object' } }),
+    indexes: [[{ shopId: 1, at: -1 }, {}]]
   }
 }

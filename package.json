@@ -1,5 +1,5 @@
 {
-  "name": "@mars/admin-server",
+  "name": "mars-admin-backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:setup": "tsx scripts/setup-db.ts",
+    "db:rename-tenant": "tsx scripts/rename-tenant-to-shop.ts",
     "licence:keygen": "tsx scripts/licence-keygen.ts",
     "email:preview": "tsx scripts/email-preview.ts",
     "admin:create": "tsx scripts/create-admin.ts"
@@ -28,5 +29,12 @@
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
+  },
+  "description": "MARS admin backend: API for the admin website and the Mars Cosmos shop PCs (activation, licence check, PIN reset, cloud backup). Fastify + MongoDB.",
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

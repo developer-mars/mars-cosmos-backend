@@ -8,7 +8,7 @@ import { fakeDatabase } from './fakedb.js'
 process.env['NODE_ENV'] = 'test'
 const as = (role: 'Admin' | 'Support' | 'Sales') => 'mars_admin=' + makeSessionToken('test-secret', { email: role.toLowerCase() + '@example.com', name: role + ' Person', role })
 const KEY = 'MARS-AB12-CD34-EF56'
-const URL = '/v1/admin/shops/tenant-0001'
+const URL = '/v1/admin/shops/shop-0001'
 
 async function setup(opts: { mailFails?: boolean } = {}) {
   const sent: Array<{ to: string; key: string }> = []
@@ -19,9 +19,9 @@ async function setup(opts: { mailFails?: boolean } = {}) {
   } as unknown as Messenger
   const database = fakeDatabase()
   const app = await buildApp(loadConfig({ OTP_SECRET: 'test-secret' }), database, { signer: null, messenger })
-  await database.c('shops').insertOne({ tenantId: 'tenant-0001', name: 'Raj Fashion', status: 'pending', plan: 'smart', contactNumber: '9876500001', address: { line: '1 Road', city: 'Surat', state: 'Gujarat', pincode: '395001' }, createdAt: new Date() })
-  await database.c('owners').insertOne({ tenantId: 'tenant-0001', fullName: 'Raj Patel', mobile: '9876500001', email: 'raj@example.com' })
-  await database.c('activation_keys').insertOne({ key: KEY, tenantId: 'tenant-0001', mobile: '9876500001', status: 'issued', licenceDays: 365, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60 * 864e5), whatsapp: { status: 'sent' } })
+  await database.c('shops').insertOne({ shopId: 'shop-0001', name: 'Raj Fashion', status: 'pending', plan: 'smart', contactNumber: '9876500001', address: { line: '1 Road', city: 'Surat', state: 'Gujarat', pincode: '395001' }, createdAt: new Date() })
+  await database.c('owners').insertOne({ shopId: 'shop-0001', fullName: 'Raj Patel', mobile: '9876500001', email: 'raj@example.com' })
+  await database.c('activation_keys').insertOne({ key: KEY, shopId: 'shop-0001', mobile: '9876500001', status: 'issued', licenceDays: 365, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60 * 864e5), whatsapp: { status: 'sent' } })
   const call = (method: string, url: string, cookie: string) => app.inject({ method: method as any, url, headers: { cookie } })
   return { database, call, sent }
 }
@@ -51,7 +51,7 @@ describe('shop page and activation key', () => {
 
   it('issues a new key: the unused one is cancelled, an activated one is kept', async () => {
     const { call, sent, database } = await setup()
-    await database.c('activation_keys').insertOne({ key: 'MARS-OLD1-OLD2-OLD3', tenantId: 'tenant-0001', mobile: '9876500001', status: 'activated', machineId: 'PC-1', issuedAt: new Date(Date.now() - 864e5) })
+    await database.c('activation_keys').insertOne({ key: 'MARS-OLD1-OLD2-OLD3', shopId: 'shop-0001', mobile: '9876500001', status: 'activated', machineId: 'PC-1', issuedAt: new Date(Date.now() - 864e5) })
     const r = await call('POST', URL + '/key/new', as('Admin'))
     expect(r.statusCode).toBe(200)
     const d = r.json()

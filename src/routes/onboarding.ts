@@ -174,10 +174,10 @@ export function onboardingRoutes(deps: OnboardingDeps) {
       if (await dup('owners', { email: b.email })) return fail(reply, 409, 'This email already belongs to a shop owner.', { email: 'Already registered.' })
       if (b.gstin && await dup('shops', { gstin: b.gstin })) return fail(reply, 409, 'A shop with this GST number already exists.', { gstin: 'Already registered.' })
 
-      const tenantId = randomUUID()
+      const shopId = randomUUID()
       const key = newActivationKey()
       const passwordHash = await hashPassword(b.password)
-      const photoKey = photo ? `owners/${tenantId}.${photo.ext}` : undefined
+      const photoKey = photo ? `owners/${shopId}.${photo.ext}` : undefined
       const created: Array<[string, Record<string, unknown>]> = []
       const undo = async () => { for (const [c, f] of created.reverse()) await db.collection(c).deleteOne(f).catch(() => undefined) }
 
@@ -187,19 +187,19 @@ export function onboardingRoutes(deps: OnboardingDeps) {
           await writeFile(join(resolve(config.UPLOAD_DIR), photoKey), photo.bytes)
         }
         await db.collection('shops').insertOne({
-          tenantId, name: b.shopName, ...(b.description ? { description: b.description } : {}), contactNumber: b.contactNumber,
+          shopId, name: b.shopName, ...(b.description ? { description: b.description } : {}), contactNumber: b.contactNumber,
           ...(b.gstin ? { gstin: b.gstin } : {}),
           address: { line: b.address, city: b.city, state: GST_STATES[b.stateCode]!, stateCode: b.stateCode, pincode: b.pincode },
           status: 'pending', plan: b.plan, mode: b.mode, counters: b.counters, createdAt: now, updatedAt: now
         })
-        created.push(['shops', { tenantId }])
+        created.push(['shops', { shopId }])
         await db.collection('owners').insertOne({
-          tenantId, fullName: b.fullName, mobile: b.mobile, email: b.email, emailVerifiedAt: now,
+          shopId, fullName: b.fullName, mobile: b.mobile, email: b.email, emailVerifiedAt: now,
           passwordHash, ...(photoKey ? { photoKey } : {}), createdAt: now, updatedAt: now
         })
-        created.push(['owners', { tenantId }])
+        created.push(['owners', { shopId }])
         await db.collection('activation_keys').insertOne({
-          key, tenantId, mobile: b.mobile, status: 'issued', whatsapp: { status: 'queued' }, licenceDays: b.days, issuedAt: now, expiresAt: new Date(now.getTime() + KEY_VALID_DAYS * 86_400_000)
+          key, shopId, mobile: b.mobile, status: 'issued', whatsapp: { status: 'queued' }, licenceDays: b.days, issuedAt: now, expiresAt: new Date(now.getTime() + KEY_VALID_DAYS * 86_400_000)
         })
         created.push(['activation_keys', { key }])
       } catch (e) {
@@ -211,16 +211,16 @@ export function onboardingRoutes(deps: OnboardingDeps) {
 
       await otps.deleteMany({ channel: 'email', target: b.email })
       const by = sessionOf(otpSecret, req)?.name ?? 'Staff'
-      await db.collection('audit_log').insertOne({ tenantId, action: 'shop_onboarded', at: now, by, details: { shop: b.shopName, plan: b.plan } })
+      await db.collection('audit_log').insertOne({ shopId, action: 'shop_onboarded', at: now, by, details: { shop: b.shopName, plan: b.plan } })
 
       // the first invoice: the plan's yearly price for the licence days (a failure here does not undo the shop; staff can raise it on Payments)
       let invoice: string | null = null
       try {
         const plan = (await loadPlans(db)).find((x) => x.key === b.plan)
         const amount = plan ? Math.round((plan.yearPrice * b.days) / 365) : 0
-        if (amount > 0) invoice = (await createInvoice(db, { tenantId, amount, description: `${plan!.name} plan · ${b.days} days`, by }, now)).no
+        if (amount > 0) invoice = (await createInvoice(db, { shopId, amount, description: `${plan!.name} plan · ${b.days} days`, by }, now)).no
       } catch (e) {
-        req.log.error({ tenantId, err: e instanceof Error ? e.message : String(e) }, 'could not create the first invoice')
+        req.log.error({ shopId, err: e instanceof Error ? e.message : String(e) }, 'could not create the first invoice')
       }
 
       // the key goes to the owner's verified email (WhatsApp later); if that fails the shop is still saved and staff can resend
@@ -231,11 +231,11 @@ export function onboardingRoutes(deps: OnboardingDeps) {
         await db.collection('activation_keys').updateOne({ key }, { $set: { whatsapp: { status: 'sent', ...(sent.messageId ? { messageId: sent.messageId } : {}), sentAt: new Date() } } })
       } catch (e) {
         const error = (e instanceof Error ? e.message : String(e)).slice(0, 200)
-        req.log.error({ tenantId, err: error }, 'could not email the activation key')
+        req.log.error({ shopId, err: error }, 'could not email the activation key')
         whatsapp = { status: 'failed', error }
         await db.collection('activation_keys').updateOne({ key }, { $set: { whatsapp: { status: 'failed', error } } })
       }
-      return reply.code(201).send({ tenantId, key, whatsapp, invoice })
+      return reply.code(201).send({ shopId, key, whatsapp, invoice })
     })
   }
 }

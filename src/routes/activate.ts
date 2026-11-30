@@ -47,9 +47,9 @@ export function activateRoutes(config: Config, signer: LicenceSigner | null) {
       if (doc['status'] === 'issued' && doc['expiresAt'] && doc['expiresAt'] <= now) return reply.code(410).send({ error: 'This activation key has expired. Ask MARS support for a new one.' })
       if (doc['status'] === 'activated' && doc['machineId'] !== machine) return reply.code(409).send({ error: 'This key is already activated on another PC. Contact MARS support to move it.' })
 
-      const tenantId = doc['tenantId'] as string
-      const shop = await db.collection('shops').findOne({ tenantId })
-      const owner = await db.collection('owners').findOne({ tenantId })
+      const shopId = doc['shopId'] as string
+      const shop = await db.collection('shops').findOne({ shopId })
+      const owner = await db.collection('owners').findOne({ shopId })
       if (!shop || !owner) return reply.code(500).send({ error: 'This shop record is incomplete. Contact MARS support.' })
       if (shop['status'] === 'suspended') return reply.code(403).send({ error: 'This shop is suspended. Contact MARS support.' })
 
@@ -63,10 +63,10 @@ export function activateRoutes(config: Config, signer: LicenceSigner | null) {
         )
         if (!claimed) return reply.code(409).send({ error: 'This key was just activated on another PC. Contact MARS support.' })
         licenceIssued = d.issued; licenceExpires = d.expires
-        await db.collection('shops').updateOne({ tenantId }, { $set: { status: 'active', updatedAt: now } })
-        await db.collection('audit_log').insertOne({ tenantId, action: 'licence_activated', at: now, details: { key: key.slice(0, 10) + '••••-••••' } })
+        await db.collection('shops').updateOne({ shopId }, { $set: { status: 'active', updatedAt: now } })
+        await db.collection('audit_log').insertOne({ shopId, action: 'licence_activated', at: now, details: { key: key.slice(0, 10) + '••••-••••' } })
       }
-      await db.collection('devices').updateOne({ tenantId, machineId: machine }, { $set: { key, lastCheckAt: now }, $setOnInsert: { activatedAt: now } }, { upsert: true })
+      await db.collection('devices').updateOne({ shopId, machineId: machine }, { $set: { key, lastCheckAt: now }, $setOnInsert: { activatedAt: now } }, { upsert: true })
 
       const licence = signer({
         v: 1, key, machine, shop: shop['name'], plan: shop['plan'], mode: shop['mode'], counters: shop['counters'] ?? 1,

@@ -22,15 +22,15 @@ export async function nextInvoiceNo(db: Db, now = new Date()): Promise<string> {
 /** An invoice is due until the end of its due day, not the exact minute it was raised. */
 const endOfDay = (d: Date): Date => { const e = new Date(d); e.setHours(23, 59, 59, 999); return e }
 
-export interface NewInvoice { tenantId: string; amount: number; description: string; by: string; dueDays?: number }
+export interface NewInvoice { shopId: string; amount: number; description: string; by: string; dueDays?: number }
 
 /** Saves an unpaid invoice and returns it. */
 export async function createInvoice(db: Db, x: NewInvoice, now = new Date()) {
   const doc = {
-    id: randomUUID(), no: await nextInvoiceNo(db, now), tenantId: x.tenantId, amount: Math.round(x.amount), description: x.description,
+    id: randomUUID(), no: await nextInvoiceNo(db, now), shopId: x.shopId, amount: Math.round(x.amount), description: x.description,
     status: 'due' as const, issuedAt: now, dueAt: endOfDay(new Date(now.getTime() + (x.dueDays ?? DUE_DAYS) * DAY)), createdBy: x.by, createdAt: now
   }
   await db.collection('invoices').insertOne({ ...doc })
-  await db.collection('audit_log').insertOne({ tenantId: x.tenantId, action: 'invoice_created', at: now, by: x.by, details: { no: doc.no, amount: `₹${doc.amount.toLocaleString('en-IN')}` } })
+  await db.collection('audit_log').insertOne({ shopId: x.shopId, action: 'invoice_created', at: now, by: x.by, details: { no: doc.no, amount: `₹${doc.amount.toLocaleString('en-IN')}` } })
   return doc
 }

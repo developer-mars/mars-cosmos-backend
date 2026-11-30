@@ -22,24 +22,24 @@ export async function shopRows(db: import('mongodb').Db, now: number) {
     loadPlans(db)
   ])
   const plan = new Map(plans.map((p) => [p.key, p]))
-  const owner = new Map(owners.map((o) => [o['tenantId'] as string, o]))
+  const owner = new Map(owners.map((o) => [o['shopId'] as string, o]))
   // latest licence expiry per shop (a shop can have more than one activated key)
   const expiry = new Map<string, string>()
   for (const k of keys) {
     const e = k['licenceExpires'] as string | undefined
-    if (e && (!expiry.has(k['tenantId']) || e > expiry.get(k['tenantId'])!)) expiry.set(k['tenantId'], e)
+    if (e && (!expiry.has(k['shopId']) || e > expiry.get(k['shopId'])!)) expiry.set(k['shopId'], e)
   }
   // last contact per shop from any of its PCs that is still in use
   const lastSeen = new Map<string, number>()
   const pcs = new Map<string, number>()
   for (const d of devices) {
     if (d['releasedAt']) continue
-    pcs.set(d['tenantId'], (pcs.get(d['tenantId']) ?? 0) + 1)
+    pcs.set(d['shopId'], (pcs.get(d['shopId']) ?? 0) + 1)
     const t = (d['lastCheckAt'] as Date | undefined)?.getTime()
-    if (t && t > (lastSeen.get(d['tenantId']) ?? 0)) lastSeen.set(d['tenantId'], t)
+    if (t && t > (lastSeen.get(d['shopId']) ?? 0)) lastSeen.set(d['shopId'], t)
   }
   return shops.map((s) => {
-    const t = s['tenantId'] as string
+    const t = s['shopId'] as string
     const exp = expiry.get(t) ?? null
     const left = exp ? endOfDay(exp) - now : null
     const status: Status = s['status'] === 'suspended' ? 'Suspended' : s['status'] === 'pending' ? 'Waiting'
@@ -47,7 +47,7 @@ export async function shopRows(db: import('mongodb').Db, now: number) {
     const o = owner.get(t)
     const seen = lastSeen.get(t)
     return {
-      tenantId: t, name: s['name'] as string, plan: s['plan'] as string, planName: plan.get(s['plan'])?.name ?? String(s['plan']), yearPrice: plan.get(s['plan'])?.yearPrice ?? 0, city: (s['address']?.['city'] as string | undefined) ?? '',
+      shopId: t, name: s['name'] as string, plan: s['plan'] as string, planName: plan.get(s['plan'])?.name ?? String(s['plan']), yearPrice: plan.get(s['plan'])?.yearPrice ?? 0, city: (s['address']?.['city'] as string | undefined) ?? '',
       owner: (o?.['fullName'] as string | undefined) ?? '', mobile: (o?.['mobile'] as string | undefined) ?? '',
       expires: exp, daysLeft: left === null ? null : Math.ceil(left / DAY), pcs: pcs.get(t) ?? 0,
       lastSeen: seen ? new Date(seen).toISOString() : null,
@@ -71,7 +71,7 @@ export function dashboardRoutes(secret: string) {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
       const db = app.database.db
       const [rows, audit] = await Promise.all([shopRows(db, Date.now()), db.collection('audit_log').find({}).sort({ at: -1 }).limit(8).toArray()])
-      const name = new Map(rows.map((r) => [r.tenantId, r.name]))
+      const name = new Map(rows.map((r) => [r.shopId, r.name]))
       const live = rows.filter((r) => r.status === 'Active' || r.status === 'Expiring')
       return {
         total: rows.length,
@@ -82,9 +82,9 @@ export function dashboardRoutes(secret: string) {
         // yearly price of every shop with a valid licence, at today's prices from the plans collection
         yearValue: live.reduce((a, r) => a + r.yearPrice, 0),
         renewSoon: rows.filter((r) => r.status === 'Expiring').sort((a, b) => a.expires!.localeCompare(b.expires!))
-          .map((r) => ({ tenantId: r.tenantId, name: r.name, plan: r.planName, expires: r.expires!, daysLeft: Math.max(0, r.daysLeft!) })),
+          .map((r) => ({ shopId: r.shopId, name: r.name, plan: r.planName, expires: r.expires!, daysLeft: Math.max(0, r.daysLeft!) })),
         offline: rows.filter((r) => r.offline).sort((a, b) => a.lastSeen!.localeCompare(b.lastSeen!))
-          .map((r) => ({ tenantId: r.tenantId, name: r.name, lastSeen: r.lastSeen!, mobile: r.mobile })),
+          .map((r) => ({ shopId: r.shopId, name: r.name, lastSeen: r.lastSeen!, mobile: r.mobile })),
         recent: audit.map((a) => auditRow(a, (t) => name.get(t)))
       }
     })
