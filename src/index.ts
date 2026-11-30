@@ -22,4 +22,9 @@ const stop = async () => { await app.close(); await database?.close(); process.e
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 
-await app.listen({ port: config.PORT, host: config.HOST })
+// In a cloud container (DigitalOcean App Platform and other Kubernetes hosts) 127.0.0.1 cannot be reached by the
+// platform's health check or router, so listen on every interface there.
+const inContainer = Boolean(process.env['KUBERNETES_SERVICE_HOST'])
+const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.HOST)
+if (inContainer && loopback) console.warn(`HOST=${config.HOST} is unreachable in a cloud container: listening on 0.0.0.0 instead.`)
+await app.listen({ port: config.PORT, host: inContainer && loopback ? '0.0.0.0' : config.HOST })
