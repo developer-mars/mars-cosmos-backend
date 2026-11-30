@@ -30,10 +30,13 @@ export function makeSigner(privateKeyPem: string): LicenceSigner {
 
 export const loadSigner = (file: string): LicenceSigner => makeSigner(readFileSync(file, 'utf8'))
 
-/** The key from an environment variable: the PEM base64-encoded on one line, or PEM text (newlines may be written as \n). */
+/** The key from an environment variable: PEM text (newlines may be written as \n), the whole .pem base64-encoded,
+ *  or just the base64 line between the PEM's BEGIN and END lines. */
 export function pemFromEnv(value: string): string {
   const v = value.trim()
-  return v.includes('-----BEGIN') ? v.replace(/\\n/g, '\n') : Buffer.from(v, 'base64').toString('utf8')
+  if (v.includes('-----BEGIN')) return v.replace(/\\n/g, '\n')
+  const decoded = Buffer.from(v, 'base64').toString('utf8')
+  return decoded.includes('-----BEGIN') ? decoded : `-----BEGIN PRIVATE KEY-----\n${v.replace(/\s+/g, '')}\n-----END PRIVATE KEY-----\n`
 }
 
 export function generateLicenceKeyPair(): { privatePem: string; publicPem: string } {
