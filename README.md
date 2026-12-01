@@ -53,7 +53,8 @@ Database names cannot contain spaces: use `mars_cosmos`.
 4. **Owner PIN reset** by email: `/v1/pin-reset/*`.
 5. **Cloud backup** (online shops only): `POST /v1/backup/cloud/start` → `/rows` (≤ 1,000 per call) → `/finish`. Every record is stored in `pos_<table>` with `shopId` and `backupId`; one complete copy per shop. **Restore**: `/latest`, `/download`. PIN hashes, the recovery code and the licence are never received.
 6. **Staff sign-in** for the website: `POST /v1/admin/login` (5 wrong passwords lock the account for 15 minutes), signed httpOnly session cookie (8 hours), roles Admin / Support / Sales.
-7. **Admin website data:** dashboard, shops, shop detail, plans, payments and invoices, team, audit log.
+7. **Shop name and phone from the app** (`POST /v1/shop/profile` `{key, machine, name, phone}`): Settings → Shop in the desktop app updates `shops.name` and `shops.contactNumber` (an empty phone keeps the number), with an `audit_log` entry `shop_profile_updated`. Same caller check as `/v1/refresh`.
+8. **Admin website data:** dashboard, shops, shop detail, plans, payments and invoices, team, audit log.
 
 Not built yet (answer `501`): free trial (`/v1/trial/*`), WhatsApp sending in production.
 

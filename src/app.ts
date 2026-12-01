@@ -22,6 +22,7 @@ import { pinResetRoutes } from './routes/pinreset.js'
 import { plannedRoutes } from './routes/planned.js'
 import { refreshRoutes } from './routes/refresh.js'
 import { cloudBackupRoutes } from './routes/cloudbackup.js'
+import { shopProfileRoutes } from './routes/shopprofile.js'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -69,6 +70,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(pinResetRoutes({ config, messenger, secret }))
   await app.register(refreshRoutes(signer))
   await app.register(cloudBackupRoutes())
+  await app.register(shopProfileRoutes())
   await app.register(plannedRoutes)
   return app
 }
