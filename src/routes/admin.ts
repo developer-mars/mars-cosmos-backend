@@ -65,7 +65,12 @@ const BAD = 'The email or password is not right.'
 const dummyHash = hashPassword('not-a-real-password')
 
 export function adminRoutes(secret: string, production: boolean) {
-  const cookie = (value: string, maxAge: number) => `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${production ? '; Secure' : ''}`
+  // Over https the website is usually on another site (e.g. two ondigitalocean.app addresses), where the browser only
+  // sends a SameSite=None; Secure cookie. Forged cross-site requests are refused by the Origin check in app.ts.
+  const cookie = (req: FastifyRequest, value: string, maxAge: number) => {
+    const https = production || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https'
+    return `${COOKIE}=${value}; Path=/; HttpOnly; Max-Age=${maxAge}${https ? '; SameSite=None; Secure' : '; SameSite=Lax'}`
+  }
   return async function routes(app: FastifyInstance): Promise<void> {
     // POST /v1/admin/login
     app.post('/v1/admin/login', async (req, reply) => {
@@ -85,7 +90,7 @@ export function adminRoutes(secret: string, production: boolean) {
       }
       await users.updateOne({ _id: u._id }, { $set: { failedLogins: 0, lastLoginAt: new Date() }, $unset: { lockedUntil: '' } })
       const s: Session = { email: u['email'], name: u['name'], role: u['role'] }
-      reply.header('set-cookie', cookie(makeSessionToken(secret, s), SESSION_HOURS * 3600))
+      reply.header('set-cookie', cookie(req, makeSessionToken(secret, s), SESSION_HOURS * 3600))
       return { ...s, can: ROLE_PERMISSIONS[s.role] ?? [] }
     })
 
@@ -98,8 +103,8 @@ export function adminRoutes(secret: string, production: boolean) {
     })
 
     // POST /v1/admin/logout
-    app.post('/v1/admin/logout', async (_req, reply) => {
-      reply.header('set-cookie', cookie('', 0))
+    app.post('/v1/admin/logout', async (req, reply) => {
+      reply.header('set-cookie', cookie(req, '', 0))
       return { ok: true }
     })
   }

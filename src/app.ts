@@ -52,7 +52,17 @@ export interface AppOptions { messenger?: Messenger; signer?: LicenceSigner | nu
 export async function buildApp(config: Config, database: Database | null = null, options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: process.env['NODE_ENV'] === 'test' ? false : { level: 'info' } })
   app.decorate('database', database)
-  await app.register(cors, { origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()) })
+  const origins = config.CORS_ORIGIN.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean)
+  // credentials: the website on another address sends the staff session cookie
+  await app.register(cors, { origin: origins, credentials: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] })
+  // The session cookie is SameSite=None over https, so refuse changes sent by a browser from any other website.
+  // Requests without an Origin (the desktop app, curl) and from this server's own pages are not affected.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin
+    if (!origin || req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || origins.includes(origin)) return
+    try { if (new URL(origin).host === req.headers.host) return } catch { /* a malformed Origin is refused below */ }
+    return reply.code(403).send({ error: 'This website may not call the MARS server.' })
+  })
   await app.register(healthRoutes)
   const messenger = options.messenger ?? makeMessenger(config)
   const signer = options.signer !== undefined ? options.signer : licenceSigner(config)
