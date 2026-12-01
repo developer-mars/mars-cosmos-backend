@@ -31,6 +31,9 @@ declare module 'fastify' {
   }
 }
 
+/** The deployed admin website (mars-admin-portal on DigitalOcean): allowed whatever CORS_ORIGIN says. */
+const ADMIN_WEBSITE = 'https://mars-cosmos-admin-h4vic.ondigitalocean.app'
+
 /** The licence signer from LICENCE_PRIVATE_KEY, else LICENCE_PRIVATE_KEY_FILE. A FILE value that is no existing file
  *  but looks like a key (no path separator, no .pem) is taken as the key itself: an easy mix-up on cloud hosts. */
 function licenceSigner(config: Config): LicenceSigner | null {
@@ -52,7 +55,9 @@ export interface AppOptions { messenger?: Messenger; signer?: LicenceSigner | nu
 export async function buildApp(config: Config, database: Database | null = null, options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: process.env['NODE_ENV'] === 'test' ? false : { level: 'info' } })
   app.decorate('database', database)
-  const origins = config.CORS_ORIGIN.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean)
+  // CORS_ORIGIN (comma separated; quotes and a trailing / are ignored) plus the deployed admin website, always allowed
+  const origins = [...new Set([...config.CORS_ORIGIN.split(','), ADMIN_WEBSITE].map((s) => s.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '')).filter(Boolean))]
+  if (process.env['NODE_ENV'] !== 'test') console.log(`Websites allowed to call the API: ${origins.join(', ')}`)
   // credentials: the website on another address sends the staff session cookie
   await app.register(cors, { origin: origins, credentials: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] })
   // The session cookie is SameSite=None over https, so refuse changes sent by a browser from any other website.
