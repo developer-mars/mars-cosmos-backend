@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Db } from 'mongodb'
 import { z } from 'zod'
+import { photoObjectKey, presign, type SpacesConfig } from '../lib/spaces.js'
 
 /**
  * Cloud backup: the desktop app uploads a full copy of its SQLite data, table by table, into MongoDB.
@@ -9,6 +10,10 @@ import { z } from 'zod'
  * Steps: start (the PC says which tables and how many rows) -> rows (batches of up to 1000) -> finish.
  * Finish checks every row arrived, then removes that shop's older copy, so MongoDB always holds one complete, consistent copy.
  * Who is calling: the licence key + PC id, the same as /v1/refresh. Secrets (PINs, recovery code, licence) are never sent by the app.
+ * Product photos are not rows: they go to DigitalOcean Spaces (private bucket, shops/<shopId>/photos/<file>). The PC asks for signed
+ * upload links (photos/plan), uploads the files straight to Spaces, then says which it uploaded (photos/done); the server checks each
+ * file is really there, keeps a list per shop (photo_files) and removes photos the shop no longer has. photos/urls gives signed
+ * download links for a restore. Without the Spaces settings these answer 503 and the data backup works as before.
  */
 const NOT_ACTIVATED = 'This PC is not activated with MARS. Contact MARS support.'
 const KEY = z.string().transform((k) => k.trim().toUpperCase()).pipe(z.string().regex(/^MARS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/))
@@ -19,6 +24,12 @@ const Start = z.object({ ...Ident, tables: z.record(TABLE, z.number().int().min(
 const Rows = z.object({ ...Ident, backupId: BACKUP_ID, table: TABLE, rows: z.array(z.record(z.string(), z.unknown())).max(1000) })
 const Finish = z.object({ ...Ident, backupId: BACKUP_ID })
 const Latest = z.object({ ...Ident })
+const PHOTO = z.string().regex(/^[A-Za-z0-9-]{1,120}\.jpg$/)
+const PhotoFile = z.object({ file: PHOTO, size: z.number().int().min(1).max(10_000_000) })
+const PhotoPlan = z.object({ ...Ident, files: z.array(PhotoFile).max(5000) })
+const PhotoDone = z.object({ ...Ident, uploaded: z.array(PhotoFile).max(5000), keep: z.array(PHOTO).max(5000) })
+const PhotoUrls = z.object({ ...Ident, files: z.array(PHOTO).max(500) })
+const NO_STORAGE = 'Photo storage is not set up on the MARS server yet. Your data was backed up; photos stay on this PC.'
 const Download = z.object({ ...Ident, backupId: BACKUP_ID, table: TABLE, skip: z.number().int().min(0), limit: z.number().int().min(1).max(1000) })
 
 export const cloudCollection = (table: string): string => 'pos_' + table
@@ -37,7 +48,7 @@ export async function shopFor(db: Db, key: string, machine: string): Promise<{ s
   return { shopId, shop }
 }
 
-export function cloudBackupRoutes() {
+export function cloudBackupRoutes(spaces: SpacesConfig | null = null) {
   return async function routes(app: FastifyInstance): Promise<void> {
     const handle = <T extends z.ZodTypeAny>(schema: T, fn: (db: Db, body: z.infer<T>) => Promise<unknown>) =>
       async (req: { body: unknown }, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) => {
@@ -88,6 +99,54 @@ export function cloudBackupRoutes() {
       await db.collection('cloud_backups').updateMany({ shopId, backupId: { $ne: b.backupId }, status: { $in: ['uploading', 'complete'] } }, { $set: { status: 'replaced' } })
       await db.collection('audit_log').insertOne({ shopId, action: 'cloud_backup', at: now, details: { records: run['expected'], tables: Object.keys(run['tables'] as object).length, machineId: b.machine } })
       return { ok: true, records: run['expected'], tables: Object.keys(run['tables'] as object).length, at: now.toISOString() }
+    }))
+
+    /* ---------- product photos in DigitalOcean Spaces ---------- */
+    const storage = (): SpacesConfig => { if (!spaces) throw new Refused(503, NO_STORAGE); return spaces }
+
+    // which photos still have to go up (new ones, or a changed size), each with a signed upload link
+    app.post('/v1/backup/cloud/photos/plan', handle(PhotoPlan, async (db, b) => {
+      const { shopId } = await shopFor(db, b.key, b.machine)
+      const sp = storage()
+      const have = new Map((await db.collection('photo_files').find({ shopId }).toArray()).map((d) => [d['file'] as string, d['size'] as number]))
+      const todo = b.files.filter((f) => have.get(f.file) !== f.size)
+      return { uploads: todo.map((f) => ({ file: f.file, url: presign(sp, 'PUT', photoObjectKey(shopId, f.file), 900) })), skipped: b.files.length - todo.length }
+    }))
+
+    // the PC says what it uploaded: each file is checked in Spaces, listed for the shop, and photos the shop no longer has are removed
+    app.post('/v1/backup/cloud/photos/done', handle(PhotoDone, async (db, b) => {
+      const { shopId } = await shopFor(db, b.key, b.machine)
+      const sp = storage()
+      const failed: string[] = []
+      let stored = 0
+      for (const f of b.uploaded) {
+        try {
+          const r = await fetch(presign(sp, 'HEAD', photoObjectKey(shopId, f.file), 120), { method: 'HEAD' })
+          if (!r.ok || Number(r.headers.get('content-length')) !== f.size) throw new Error('not found')
+          await db.collection('photo_files').updateOne({ shopId, file: f.file }, { $set: { size: f.size, at: new Date() } }, { upsert: true })
+          stored++
+        } catch { failed.push(f.file) }
+      }
+      const keep = new Set(b.keep)
+      let removed = 0
+      for (const d of await db.collection('photo_files').find({ shopId }).toArray()) {
+        if (keep.has(d['file'] as string)) continue
+        await fetch(presign(sp, 'DELETE', photoObjectKey(shopId, d['file'] as string), 120), { method: 'DELETE' }).catch(() => undefined)
+        await db.collection('photo_files').deleteMany({ shopId, file: d['file'] })
+        removed++
+      }
+      const total = await db.collection('photo_files').countDocuments({ shopId })
+      await db.collection('audit_log').insertOne({ shopId, action: 'cloud_backup_photos', at: new Date(), details: { uploaded: stored, failed: failed.length, removed, total } })
+      return { stored, failed, removed, total }
+    }))
+
+    // restore: signed download links for the photos this shop has in the cloud
+    app.post('/v1/backup/cloud/photos/urls', handle(PhotoUrls, async (db, b) => {
+      const { shopId } = await shopFor(db, b.key, b.machine)
+      const sp = storage()
+      const have = new Set((await db.collection('photo_files').find({ shopId }).toArray()).map((d) => d['file'] as string))
+      const files = b.files.filter((f) => have.has(f))
+      return { downloads: files.map((f) => ({ file: f, url: presign(sp, 'GET', photoObjectKey(shopId, f), 900) })), missing: b.files.filter((f) => !have.has(f)) }
     }))
 
     /* ---------- restore: the latest complete copy, read back table by table ---------- */

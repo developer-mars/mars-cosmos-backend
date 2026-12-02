@@ -19,6 +19,12 @@ const Env = z.object({
   LICENCE_PRIVATE_KEY: optional,
   /** Secret used to hash one-time codes. Required in production; in development a random one is made per run. */
   OTP_SECRET: optional,
+  /** DigitalOcean Spaces for the shops' product photos in cloud backups. All of endpoint, bucket, key and secret, or none (then photos are not saved in the cloud). */
+  SPACES_ENDPOINT: optional,
+  SPACES_REGION: optional,
+  SPACES_BUCKET: optional,
+  SPACES_KEY: optional,
+  SPACES_SECRET: optional,
   /** Where owner photos are kept (a folder on the server). */
   UPLOAD_DIR: z.string().default('./uploads'),
   /** console = print messages to the server log (development). live = WhatsApp Business API + SMTP email. */

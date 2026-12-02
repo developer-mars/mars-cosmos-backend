@@ -25,7 +25,8 @@ export const ACTION_LABEL: Record<string, string> = {
   key_emailed: 'Activation key emailed',
   key_issued: 'New activation key',
   shop_profile_updated: 'Shop profile updated',
-  cloud_backup: 'Cloud backup'
+  cloud_backup: 'Cloud backup',
+  cloud_backup_photos: 'Cloud backup photos'
 }
 
 export const actionLabel = (action: string): string => ACTION_LABEL[action] ?? action
