@@ -28,6 +28,7 @@ function update(d: Doc, u: Doc): void {
   Object.assign(d, u['$set'] ?? {})
   for (const k of Object.keys(u['$unset'] ?? {})) delete d[k]
   for (const [k, n] of Object.entries(u['$inc'] ?? {})) d[k] = (d[k] ?? 0) + (n as number)
+  for (const [k, v] of Object.entries(u['$pull'] ?? {})) d[k] = ((d[k] ?? []) as unknown[]).filter((x) => x !== v)
 }
 
 let seq = 0

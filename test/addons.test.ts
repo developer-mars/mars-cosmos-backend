@@ -63,4 +63,29 @@ describe('add-ons', () => {
     const r = await call('GET', '/v1/admin/addons', ADMIN)
     expect(r.json().addons.find((a: any) => a.key === 'whatsapp_bill').monthlyPrice).toBe(349)
   })
+  it('deletes an add-on (Admin only), takes it out of the plans that included it and does not bring a deleted default back', async () => {
+    const { call, database } = await setup()
+    expect((await call('DELETE', '/v1/admin/addons/coins', SUPPORT)).statusCode).toBe(403)
+    expect((await call('DELETE', '/v1/admin/addons/nothing', ADMIN)).statusCode).toBe(404)
+    // the default plans include alterations / coins / serial
+    const r = await call('DELETE', '/v1/admin/addons/coins', ADMIN)
+    expect(r.statusCode).toBe(200)
+    expect(r.json().addons.map((a: any) => a.key)).toEqual(['whatsapp_bill', 'whatsapp_store', 'alterations', 'serial', 'extra_counter'])
+    expect(r.json().plans.map((p: any) => [p.key, p.includes])).toEqual([['basic', ['alterations']], ['smart', ['alterations']], ['pro', ['alterations', 'serial']]])
+    expect(database.c('audit_log').docs.at(-1)).toMatchObject({ action: 'addon_deleted', by: 'Boss', details: { addon: 'Coins (loyalty)', removedFromPlans: 'Smart, Pro' } })
+    expect((await call('PUT', '/v1/admin/addons/coins', ADMIN, { monthlyPrice: 5 })).statusCode).toBe(404)
+    expect((await call('DELETE', '/v1/admin/addons/coins', ADMIN)).statusCode).toBe(404)
+    // listing again does not recreate it
+    expect((await call('GET', '/v1/admin/addons', ADMIN)).json().addons.some((a: any) => a.key === 'coins')).toBe(false)
+  })
+
+  it('lets a deleted name be used again without a key clash', async () => {
+    const { call } = await setup()
+    await call('POST', '/v1/admin/addons', ADMIN, { name: 'Gift cards', monthlyPrice: 249 })
+    await call('DELETE', '/v1/admin/addons/gift_cards', ADMIN)
+    const r = await call('POST', '/v1/admin/addons', ADMIN, { name: 'Gift cards', monthlyPrice: 199 })
+    expect(r.statusCode).toBe(201)
+    expect(r.json().added).toBe('gift_cards_2')
+    expect(r.json().addons.filter((a: any) => a.name === 'Gift cards')).toHaveLength(1)
+  })
 })

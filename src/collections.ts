@@ -111,7 +111,7 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
   addons: {
     validator: schema(['key', 'name', 'monthlyPrice'], {
       key: str({ pattern: '^[a-z0-9_]{2,30}$' }), name: str({ minLength: 2, maxLength: 40 }), description: str({ maxLength: 120 }),
-      monthlyPrice: { bsonType: ['int', 'long', 'double'], minimum: 0 }, needsInternet: { bsonType: 'bool' }, order: { bsonType: ['int', 'long', 'double'] }, createdAt: date, updatedAt: date
+      monthlyPrice: { bsonType: ['int', 'long', 'double'], minimum: 0 }, needsInternet: { bsonType: 'bool' }, order: { bsonType: ['int', 'long', 'double'] }, createdAt: date, updatedAt: date, deletedAt: date, deletedBy: str()
     }),
     indexes: [[{ key: 1 }, { unique: true }]]
   },

@@ -13,6 +13,7 @@ export const ACTION_LABEL: Record<string, string> = {
   shop_resumed: 'Shop switched on',
   addon_added: 'Add-on added',
   addon_changed: 'Add-on changed',
+  addon_deleted: 'Add-on deleted',
   team_member_added: 'Team member added',
   team_member_changed: 'Team member changed',
   invoice_created: 'Invoice raised',
