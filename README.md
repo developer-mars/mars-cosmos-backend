@@ -43,7 +43,7 @@ Database names cannot contain spaces: use `mars_cosmos`.
 
 ## Collections
 
-`shops`, `owners`, `otp_verifications`, `activation_keys`, `devices`, `pin_resets`, `audit_log`, `admin_users`, `plans`, `addons`, `invoices` (payments are recorded on them), `counters`, `cloud_backups` and the cloud backup copies `pos_<table>` (snake_case plurals; fields are camelCase; every shop record carries `shopId`). Definitions: `src/collections.ts`.
+`shops`, `owners`, `otp_verifications`, `activation_keys`, `devices`, `pin_resets`, `audit_log`, `admin_users`, `admin_password_resets`, `plans`, `addons`, `invoices` (payments are recorded on them), `counters`, `cloud_backups` and the cloud backup copies `pos_<table>` (snake_case plurals; fields are camelCase; every shop record carries `shopId`). Definitions: `src/collections.ts`.
 
 ## Built
 

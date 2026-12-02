@@ -42,7 +42,7 @@ const steps = (items: string[]): string => `
   <td valign="top" style="padding:2px 0 12px;font:400 15px/1.55 ${SANS};color:${INK}">${t}</td></tr>`).join('')}
 </table>`
 
-function layout(o: { preheader: string; body: string }): string {
+function layout(o: { preheader: string; body: string; footer?: string }): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>MARS Cosmos</title></head>
 <body style="margin:0;padding:0;background:${BG}">
@@ -53,7 +53,7 @@ function layout(o: { preheader: string; body: string }): string {
       <span style="color:#E0703F;font-size:22px">&#9679;</span>&nbsp; MARS Cosmos</td></tr>
     <tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid ${LINE};border-top:0;border-radius:0 0 14px 14px;padding:32px">${o.body}</td></tr>
     <tr><td style="padding:18px 8px 0;text-align:center;font:400 12px/1.6 ${SANS};color:${MUTED}">
-      MARS Technolabs &middot; Mars Cosmos point of sale<br>You are receiving this because of a request made for your shop. If it was not you, you can ignore this email.</td></tr>
+      MARS Technolabs &middot; Mars Cosmos point of sale<br>${o.footer ?? 'You are receiving this because of a request made for your shop. If it was not you, you can ignore this email.'}</td></tr>
   </table>
 </td></tr></table></body></html>`
 }
@@ -110,6 +110,39 @@ export function pinChangedEmail(shop: string): Email {
       preheader: `The owner PIN for ${shop} was changed.`,
       body: h1('Your PIN was changed') + p(`The owner PIN for <b>${esc(shop)}</b> was just changed using the reset link. Log in to Mars Cosmos with your new PIN.`) +
         note('<b>Was this not you?</b> Call MARS support right away so the account can be secured.')
+    })
+  }
+}
+
+const STAFF_FOOTER = 'MARS Technolabs &middot; Mars Cosmos admin portal<br>You are receiving this because of a request made for your admin account. If it was not you, you can ignore this email.'
+
+/** The staff forgot-password link (admin portal). */
+export function staffPasswordResetEmail(name: string, link: string, minutes: number): Email {
+  return {
+    subject: 'Reset your Mars Cosmos admin password',
+    text: `Hi ${name},\n\nSomeone asked to reset the password of your Mars Cosmos admin account.\n\nOpen this link and choose a new password. It works once and expires in ${minutes} minutes:\n\n${link}\n\nIf this was not you, ignore this email: your password stays the same until a new one is saved.`,
+    html: layout({
+      footer: STAFF_FOOTER,
+      preheader: `Choose a new admin password. The link works once for ${minutes} minutes.`,
+      body: h1('Reset your password') + p(`Hi <b>${esc(name)}</b>, someone asked to reset the password of your Mars Cosmos admin account. If that was you, choose a new password:`) +
+        button('Choose a new password', link) +
+        p(`The link works <b>once</b> and expires in <b>${minutes} minutes</b>.`) +
+        small(`Button not working? Copy this address into your browser:<br><a href="${esc(link)}" style="color:${ACCENT_TEXT};word-break:break-all">${esc(link)}</a>`) +
+        '<div style="height:18px"></div>' + note('Not you? Ignore this email. Your password stays the same until a new one is saved.')
+    })
+  }
+}
+
+/** Sent after a staff password was changed or reset. */
+export function staffPasswordChangedEmail(name: string): Email {
+  return {
+    subject: 'Your Mars Cosmos admin password was changed',
+    text: `Hi ${name},\n\nThe password of your Mars Cosmos admin account was just changed. You were signed out on other devices.\n\nIf this was not you, contact an Admin right away.`,
+    html: layout({
+      footer: STAFF_FOOTER,
+      preheader: 'Your admin password was changed.',
+      body: h1('Your password was changed') + p(`Hi <b>${esc(name)}</b>, the password of your Mars Cosmos admin account was just changed. You were signed out on other devices.`) +
+        note('<b>Was this not you?</b> Contact an Admin right away so the account can be secured.')
     })
   }
 }

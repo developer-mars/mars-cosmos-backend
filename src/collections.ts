@@ -92,7 +92,7 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
   admin_users: {
     validator: schema(['email', 'name', 'role', 'passwordHash', 'active', 'createdAt'], {
       email: str({ pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$' }), name: str({ minLength: 2, maxLength: 80 }),
-      role: { enum: ['Admin', 'Support', 'Sales'] }, passwordHash: str(), active: { bsonType: 'bool' }, createdAt: date, updatedAt: date, lastLoginAt: date, lockedUntil: date, failedLogins: { bsonType: ['int', 'long'], minimum: 0 }
+      role: { enum: ['Admin', 'Support', 'Sales'] }, passwordHash: str(), active: { bsonType: 'bool' }, createdAt: date, updatedAt: date, lastLoginAt: date, passwordChangedAt: date, lockedUntil: date, failedLogins: { bsonType: ['int', 'long'], minimum: 0 }
     }),
     indexes: [[{ email: 1 }, { unique: true }]]
   },
@@ -105,6 +105,14 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
       includes: { bsonType: 'array', items: str() }, createdAt: date, updatedAt: date
     }),
     indexes: [[{ key: 1 }, { unique: true }]]
+  },
+
+  // staff forgot-password links: only a hash of the link is kept; documents delete themselves a day after they expire
+  admin_password_resets: {
+    validator: schema(['email', 'tokenHash', 'status', 'expiresAt', 'createdAt'], {
+      email: str(), tokenHash: str(), status: { enum: ['pending', 'used', 'replaced', 'expired'] }, expiresAt: date, usedAt: date, createdAt: date
+    }),
+    indexes: [[{ tokenHash: 1 }, { unique: true }], [{ email: 1, createdAt: -1 }, {}], [{ expiresAt: 1 }, { expireAfterSeconds: 86400 }]]
   },
 
   // the add-on catalogue and monthly prices (defaults are added when missing; staff edit them on the Plans page)

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import type { Messenger } from '../lib/messenger.js'
 import { can, ROLE_PERMISSIONS, type Permission, type Role } from '../lib/roles.js'
 import { hashPassword, verifyPassword } from '../lib/secrets.js'
 
@@ -9,11 +10,12 @@ const SESSION_HOURS = 8
 const MAX_FAILS = 5
 const LOCK_MINUTES = 15
 
-export interface Session { email: string; name: string; role: 'Admin' | 'Support' | 'Sales' }
+/** `iat`: when the session was issued (ms). A password change or reset ends every session issued before it. */
+export interface Session { email: string; name: string; role: 'Admin' | 'Support' | 'Sales'; iat?: number }
 
 /** `<payload>.<signature>`: the session is signed (HMAC-SHA256), so it cannot be forged or edited, and carries its own expiry. */
 export function makeSessionToken(secret: string, s: Session, now = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ ...s, exp: now + SESSION_HOURS * 3_600_000 })).toString('base64url')
+  const payload = Buffer.from(JSON.stringify({ email: s.email, name: s.name, role: s.role, iat: now, exp: now + SESSION_HOURS * 3_600_000 })).toString('base64url')
   return `${payload}.${createHmac('sha256', secret).update(payload).digest('base64url')}`
 }
 
@@ -26,7 +28,7 @@ export function readSessionToken(secret: string, token: string | undefined, now 
   if (given.length !== good.length || !timingSafeEqual(given, good)) return null
   try {
     const p = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Session & { exp: number }
-    return p.exp > now ? { email: p.email, name: p.name, role: p.role } : null
+    return p.exp > now ? { email: p.email, name: p.name, role: p.role, ...(p.iat ? { iat: p.iat } : {}) } : null
   } catch { return null }
 }
 
@@ -44,6 +46,9 @@ async function currentStaff(secret: string, req: FastifyRequest): Promise<{ sess
   if (!s) return null
   const u = await req.server.database?.db.collection('admin_users').findOne({ email: s.email })
   if (!u) return { session: s, off: false }
+  // a password change or reset ends every session issued before it (the person who changed it gets a fresh one)
+  const changed = (u['passwordChangedAt'] as Date | undefined)?.getTime()
+  if (changed && (s.iat ?? 0) < changed) return null
   return { session: { email: s.email, name: u['name'], role: u['role'] }, off: !u['active'] }
 }
 
@@ -64,7 +69,12 @@ const BAD = 'The email or password is not right.'
 // compared against when the email is unknown, so an unknown email takes as long as a wrong password
 const dummyHash = hashPassword('not-a-real-password')
 
-export function adminRoutes(secret: string, production: boolean) {
+const Change = z.object({
+  currentPassword: z.string().min(1, 'Type your current password.').max(200),
+  newPassword: z.string().min(8, 'The new password needs at least 8 characters.').max(200, 'The new password is too long.')
+})
+
+export function adminRoutes(secret: string, production: boolean, messenger?: Messenger) {
   // Over https the website is usually on another site (e.g. two ondigitalocean.app addresses), where the browser only
   // sends a SameSite=None; Secure cookie. Forged cross-site requests are refused by the Origin check in app.ts.
   const cookie = (req: FastifyRequest, value: string, maxAge: number) => {
@@ -100,6 +110,39 @@ export function adminRoutes(secret: string, production: boolean) {
       const who = await currentStaff(secret, req)
       if (!who || who.off) return reply.code(401).send({ error: who?.off ? 'Your access has been switched off. Ask an Admin.' : 'Sign in first.' })
       return { ...who.session, can: ROLE_PERMISSIONS[who.session.role as Role] ?? [] }
+    })
+
+    // POST /v1/admin/change-password { currentPassword, newPassword }: for the signed-in member.
+    // Every other session of this member ends; this one gets a fresh cookie. Wrong current passwords count towards the same lock as sign-in.
+    app.post('/v1/admin/change-password', { preHandler: requireStaff(secret) }, async (req, reply) => {
+      if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
+      const s = sessionOf(secret, req)!
+      const p = Change.safeParse(req.body)
+      if (!p.success) {
+        const i = p.error.issues[0]
+        return reply.code(400).send({ error: i?.message ?? 'Check the passwords.', fields: i?.path[0] ? { [String(i.path[0])]: i.message } : {} })
+      }
+      const db = app.database.db
+      const users = db.collection('admin_users')
+      const u = await users.findOne({ email: s.email })
+      if (!u) return reply.code(404).send({ error: 'Your account was not found.' })
+      if (u['lockedUntil'] && u['lockedUntil'] > new Date()) return reply.code(429).send({ error: `Too many wrong passwords. Try again in ${LOCK_MINUTES} minutes.` })
+      if (!(await verifyPassword(p.data.currentPassword, u['passwordHash']))) {
+        const fails = (u['failedLogins'] ?? 0) + 1
+        await users.updateOne({ _id: u._id }, { $set: fails >= MAX_FAILS ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedLogins: fails } })
+        const message = 'Your current password is not right.'
+        return reply.code(400).send({ error: message, fields: { currentPassword: message } })
+      }
+      if (await verifyPassword(p.data.newPassword, u['passwordHash'])) {
+        const message = 'Choose a password different from the current one.'
+        return reply.code(400).send({ error: message, fields: { newPassword: message } })
+      }
+      const now = Date.now()
+      await users.updateOne({ _id: u._id }, { $set: { passwordHash: await hashPassword(p.data.newPassword), passwordChangedAt: new Date(now), failedLogins: 0, updatedAt: new Date(now) }, $unset: { lockedUntil: '' } })
+      await db.collection('audit_log').insertOne({ action: 'password_changed', at: new Date(now), by: String(u['name']), details: {} })
+      if (messenger) { try { await messenger.sendStaffPasswordChangedEmail(String(u['email']), String(u['name'])) } catch (e) { app.log.error({ err: e instanceof Error ? e.message : e }, 'staff password changed email failed') } }
+      reply.header('set-cookie', cookie(req, makeSessionToken(secret, { email: u['email'], name: u['name'], role: u['role'] }, now), SESSION_HOURS * 3600))
+      return { ok: true }
     })
 
     // POST /v1/admin/logout

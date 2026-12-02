@@ -54,3 +54,6 @@ export const pinProblem = (pin: string): string | null =>
 /** Reset links carry a random token; only a keyed hash of it is stored. */
 export const newToken = (): string => randomBytes(32).toString('base64url')
 export const hashToken = (secret: string, token: string): string => createHmac('sha256', secret).update('pin-reset\n' + token).digest('base64url')
+
+/** Staff password-reset links use their own hash domain, so a token from one kind of link never works for another. */
+export const hashStaffToken = (secret: string, token: string): string => createHmac('sha256', secret).update('staff-password-reset\n' + token).digest('base64url')

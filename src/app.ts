@@ -10,6 +10,7 @@ import { loadSigner, makeSigner, pemFromEnv, type LicenceSigner } from './lib/li
 import { makeMessenger, type Messenger } from './lib/messenger.js'
 import { activateRoutes } from './routes/activate.js'
 import { adminRoutes } from './routes/admin.js'
+import { passwordRoutes } from './routes/password.js'
 import { onboardingRoutes } from './routes/onboarding.js'
 import { healthRoutes } from './routes/health.js'
 import { dashboardRoutes } from './routes/dashboard.js'
@@ -74,7 +75,8 @@ export async function buildApp(config: Config, database: Database | null = null,
   const signer = options.signer !== undefined ? options.signer : licenceSigner(config)
   // one secret for one-time codes and staff sessions (random per run when OTP_SECRET is not set: sessions then end on restart)
   const secret = config.OTP_SECRET ?? randomBytes(32).toString('hex')
-  await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production'))
+  await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production', messenger))
+  await app.register(passwordRoutes({ secret, messenger, webUrl: config.WEB_URL ?? ADMIN_WEBSITE }))
   await app.register(dashboardRoutes(secret))
   await app.register(planRoutes(secret))
   await app.register(addonRoutes(secret))

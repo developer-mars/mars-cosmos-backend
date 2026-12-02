@@ -25,7 +25,9 @@ function setup(opts: { mailFails?: boolean } = {}) {
     async sendActivationKey() { return {} },
     async sendActivationKeyEmail() { return {} },
     async sendPinResetEmail(to, _shop, link) { if (opts.mailFails) throw new Error('smtp down'); mails.push({ kind: 'reset', to, link }) },
-    async sendPinChangedEmail(to) { mails.push({ kind: 'changed', to }) }
+    async sendPinChangedEmail(to) { mails.push({ kind: 'changed', to }) },
+    async sendStaffPasswordResetEmail() { /* unused */ },
+    async sendStaffPasswordChangedEmail() { /* unused */ }
   }
   const database = fakeDatabase()
   const now = new Date()
@@ -196,7 +198,8 @@ describe('the reset page', () => {
     void database.c('activation_keys').insertOne({ key: KEY, shopId: SHOP_ID, mobile: '6784934853', status: 'activated', machineId: MACHINE, issuedAt: now })
     const messenger: Messenger = {
       async sendCode() { /* unused */ }, async sendActivationKey() { return {} }, async sendActivationKeyEmail() { return {} },
-      async sendPinResetEmail(_to, _shop, link) { mails.push(link) }, async sendPinChangedEmail() { /* unused */ }
+      async sendPinResetEmail(_to, _shop, link) { mails.push(link) }, async sendPinChangedEmail() { /* unused */ },
+      async sendStaffPasswordResetEmail() { /* unused */ }, async sendStaffPasswordChangedEmail() { /* unused */ }
     }
     const app = await buildApp(loadConfig({ OTP_SECRET: 'test-secret', PORT: '4100' }), database, { messenger, signer: null })
     expect((await request(app)).statusCode).toBe(200)
