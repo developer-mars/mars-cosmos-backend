@@ -106,6 +106,15 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
     indexes: [[{ key: 1 }, { unique: true }]]
   },
 
+  // the add-on catalogue and monthly prices (defaults are added when missing; staff edit them on the Plans page)
+  addons: {
+    validator: schema(['key', 'name', 'monthlyPrice'], {
+      key: str({ pattern: '^[a-z0-9_]{2,30}$' }), name: str({ minLength: 2, maxLength: 40 }), description: str({ maxLength: 120 }),
+      monthlyPrice: { bsonType: ['int', 'long', 'double'], minimum: 0 }, needsInternet: { bsonType: 'bool' }, order: { bsonType: ['int', 'long', 'double'] }, createdAt: date, updatedAt: date
+    }),
+    indexes: [[{ key: 1 }, { unique: true }]]
+  },
+
   // invoices to shops (first one at onboarding, more from the Payments page); amounts in whole rupees
   invoices: {
     validator: schema(['id', 'no', 'shopId', 'amount', 'status', 'issuedAt', 'dueAt'], {

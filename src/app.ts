@@ -14,6 +14,7 @@ import { onboardingRoutes } from './routes/onboarding.js'
 import { healthRoutes } from './routes/health.js'
 import { dashboardRoutes } from './routes/dashboard.js'
 import { planRoutes } from './routes/plans.js'
+import { addonRoutes } from './routes/addons.js'
 import { teamRoutes } from './routes/team.js'
 import { auditRoutes } from './routes/audit.js'
 import { paymentRoutes } from './routes/payments.js'
@@ -76,6 +77,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(adminRoutes(secret, process.env['NODE_ENV'] === 'production'))
   await app.register(dashboardRoutes(secret))
   await app.register(planRoutes(secret))
+  await app.register(addonRoutes(secret))
   await app.register(teamRoutes(secret))
   await app.register(auditRoutes(secret))
   await app.register(paymentRoutes(secret))
