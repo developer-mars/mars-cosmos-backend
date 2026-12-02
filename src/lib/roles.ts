@@ -5,6 +5,7 @@ export const PERMISSIONS = {
   dashboard: 'See the dashboard',
   shops: 'See shops',
   onboard: 'Onboard shops and send activation keys',
+  'shops.suspend': 'Suspend a shop and switch it back on',
   plans: 'See plans and prices',
   'plans.edit': 'Add plans and change prices',
   payments: 'See payments',

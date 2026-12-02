@@ -31,6 +31,7 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
       },
       status: { enum: ['pending', 'active', 'suspended'] },
       plan: str(), mode: { enum: ['cloud', 'local'] }, counters: { bsonType: ['int', 'long'], minimum: 1 },
+      suspendedAt: date, suspendedBy: str(), suspendedReason: str({ maxLength: 200 }), statusBeforeSuspend: { enum: ['pending', 'active'] },
       createdAt: date, updatedAt: date
     }),
     indexes: [[{ shopId: 1 }, { unique: true }], [{ gstin: 1 }, { unique: true, partialFilterExpression: { gstin: { $type: 'string' } } }], [{ status: 1 }, {}]]

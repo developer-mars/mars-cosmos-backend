@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Messenger } from '../lib/messenger.js'
 import { can } from '../lib/roles.js'
 import { newActivationKey } from '../lib/secrets.js'
@@ -7,6 +8,7 @@ import { shopRows } from './dashboard.js'
 import { KEY_VALID_DAYS } from './onboarding.js'
 
 const DAY = 86_400_000
+const Reason = z.object({ reason: z.string({ required_error: 'Type the reason (at least 3 characters).' }).trim().min(3, 'Type the reason (at least 3 characters).').max(200, 'The reason is too long (200 characters at most).') })
 /** MARS-AB12-••••-•••• : enough to tell keys apart, not enough to use one. */
 const maskKey = (k: string): string => k.slice(0, 10) + '••••-••••'
 
@@ -22,8 +24,9 @@ export function shopRoutes(secret: string, messenger: Messenger) {
   return async function routes(app: FastifyInstance): Promise<void> {
     const view = { preHandler: requirePermission(secret, 'shops') }
     const manage = { preHandler: requirePermission(secret, 'onboard') }
+    const suspendPermission = { preHandler: requirePermission(secret, 'shops.suspend') }
 
-    const detail = async (shopId: string, fullKeys: boolean) => {
+    const detail = async (shopId: string, fullKeys: boolean, canSuspend: boolean) => {
       const db = app.database!.db
       const shop = await db.collection('shops').findOne({ shopId })
       if (!shop) return null
@@ -39,7 +42,10 @@ export function shopRoutes(secret: string, messenger: Messenger) {
         contactNumber: shop['contactNumber'], gstin: shop['gstin'] ?? null, description: shop['description'] ?? null,
         address: shop['address'], mode: shop['mode'], counters: shop['counters'] ?? 1, createdAt: (shop['createdAt'] as Date | undefined)?.toISOString() ?? null,
         owner: owner ? { fullName: owner['fullName'], mobile: owner['mobile'], email: owner['email'] } : null,
-        canManageKeys: fullKeys,
+        canManageKeys: fullKeys, canSuspend,
+        suspension: shop['status'] === 'suspended'
+          ? { reason: (shop['suspendedReason'] as string | undefined) ?? null, by: (shop['suspendedBy'] as string | undefined) ?? null, at: (shop['suspendedAt'] as Date | undefined)?.toISOString() ?? null }
+          : null,
         keys: keys.map((k) => ({
           key: fullKeys ? (k['key'] as string) : maskKey(k['key']), status: keyStatus(k, now),
           issuedAt: (k['issuedAt'] as Date).toISOString(), expiresAt: k['expiresAt'] ? (k['expiresAt'] as Date).toISOString() : null,
@@ -59,11 +65,50 @@ export function shopRoutes(secret: string, messenger: Messenger) {
       return { name: (u?.['name'] as string | undefined) ?? s.name, role: (u?.['role'] as string | undefined) ?? s.role }
     }
 
+    /** The shop page as this member may see it (full key for Admin and Sales, suspend button for Admin). */
+    const page = async (req: Parameters<typeof sessionOf>[1], shopId: string) => {
+      const { role } = await roleOf(req)
+      return detail(shopId, can(role, 'onboard'), can(role, 'shops.suspend'))
+    }
+
     // GET /v1/admin/shops/:shopId
     app.get<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId', view, async (req, reply) => {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
-      const d = await detail(req.params.shopId, can((await roleOf(req)).role, 'onboard'))
+      const d = await page(req, req.params.shopId)
       return d ?? reply.code(404).send({ error: 'No such shop.' })
+    })
+
+    // POST /v1/admin/shops/:shopId/suspend { reason }: switch the shop off. Licence check-ins, activation, cloud backup and PIN reset are refused until it is switched back on.
+    app.post<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId/suspend', suspendPermission, async (req, reply) => {
+      if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
+      const p = Reason.safeParse(req.body)
+      if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Type the reason.' })
+      const db = app.database.db
+      const { shopId } = req.params
+      const shop = await db.collection('shops').findOne({ shopId })
+      if (!shop) return reply.code(404).send({ error: 'No such shop.' })
+      if (shop['status'] === 'suspended') return reply.code(409).send({ error: 'This shop is already suspended.' })
+      const now = new Date()
+      const by = (await roleOf(req)).name
+      await db.collection('shops').updateOne({ shopId }, { $set: { status: 'suspended', statusBeforeSuspend: shop['status'] === 'pending' ? 'pending' : 'active', suspendedAt: now, suspendedBy: by, suspendedReason: p.data.reason, updatedAt: now } })
+      await db.collection('audit_log').insertOne({ shopId, action: 'shop_suspended', at: now, by, details: { reason: p.data.reason } })
+      return page(req, shopId)
+    })
+
+    // POST /v1/admin/shops/:shopId/resume: switch the shop back on (to what it was before: waiting for activation or active)
+    app.post<{ Params: { shopId: string } }>('/v1/admin/shops/:shopId/resume', suspendPermission, async (req, reply) => {
+      if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
+      const db = app.database.db
+      const { shopId } = req.params
+      const shop = await db.collection('shops').findOne({ shopId })
+      if (!shop) return reply.code(404).send({ error: 'No such shop.' })
+      if (shop['status'] !== 'suspended') return reply.code(409).send({ error: 'This shop is not suspended.' })
+      const reason = (shop['suspendedReason'] as string | undefined) ?? ''
+      const now = new Date()
+      const by = (await roleOf(req)).name
+      await db.collection('shops').updateOne({ shopId }, { $set: { status: shop['statusBeforeSuspend'] === 'pending' ? 'pending' : 'active', updatedAt: now }, $unset: { statusBeforeSuspend: '', suspendedAt: '', suspendedBy: '', suspendedReason: '' } })
+      await db.collection('audit_log').insertOne({ shopId, action: 'shop_resumed', at: now, by, details: { reason } })
+      return page(req, shopId)
     })
 
     // POST /v1/admin/shops/:shopId/key/resend: email the current key to the owner again
@@ -83,7 +128,7 @@ export function shopRoutes(secret: string, messenger: Messenger) {
       }
       await db.collection('activation_keys').updateOne({ key: k['key'] }, { $set: { whatsapp: { status: 'sent', sentAt: now } } })
       await db.collection('audit_log').insertOne({ shopId, action: 'key_emailed', at: now, by: (await roleOf(req)).name, details: { key: maskKey(k['key']) } })
-      return detail(shopId, true)
+      return page(req, shopId)
     })
 
     // POST /v1/admin/shops/:shopId/key/new: a fresh key, emailed to the owner. Unused keys are cancelled;
@@ -113,7 +158,7 @@ export function shopRoutes(secret: string, messenger: Messenger) {
         emailed = false
         await db.collection('activation_keys').updateOne({ key }, { $set: { whatsapp: { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 200) } } })
       }
-      return { ...(await detail(shopId, true)), emailed }
+      return { ...(await page(req, shopId)), emailed }
     })
   }
 }
