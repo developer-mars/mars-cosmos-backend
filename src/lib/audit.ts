@@ -9,6 +9,7 @@ export const ACTION_LABEL: Record<string, string> = {
   pin_reset_applied: 'PIN reset applied',
   plan_added: 'Plan added',
   plan_changed: 'Plan changed',
+  plan_deleted: 'Plan deleted',
   shop_suspended: 'Shop suspended',
   shop_resumed: 'Shop switched on',
   password_reset_requested: 'Password reset requested',

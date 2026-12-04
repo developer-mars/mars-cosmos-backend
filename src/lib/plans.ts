@@ -9,12 +9,13 @@ export const DEFAULT_PLANS: PlanDoc[] = [
   { key: 'pro', name: 'Pro', yearPrice: 11999, counters: 2, includes: ['alterations', 'coins', 'serial'] }
 ]
 
-/** All plans in price order, adding any default that is missing (never overwrites a stored plan). */
+/** All plans in price order, adding any default that is missing (never overwrites a stored plan).
+ *  A deleted plan is only marked (`deletedAt`): it stays out of the list and a deleted default is not added back. */
 export async function loadPlans(db: Db): Promise<PlanDoc[]> {
   const coll = db.collection('plans')
   const now = new Date()
   for (const p of DEFAULT_PLANS) await coll.updateOne({ key: p.key }, { $setOnInsert: { ...p, createdAt: now } }, { upsert: true })
-  const docs = await coll.find({}).toArray()
+  const docs = await coll.find({ deletedAt: { $exists: false } }).toArray()
   return docs
     .map((d) => ({ key: d['key'] as string, name: d['name'] as string, yearPrice: d['yearPrice'] as number, counters: d['counters'] as number, includes: (d['includes'] as string[] | undefined) ?? [] }))
     .sort((a, b) => a.yearPrice - b.yearPrice)

@@ -19,7 +19,7 @@ const Add = z.object({
 /** "Family Pack" -> "family_pack": the short name a plan is stored and looked up by. */
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20).replace(/_+$/, '') || 'plan'
 
-/** GET /v1/admin/plans (any staff), POST /v1/admin/plans and PUT /v1/admin/plans/:key (Admin only): plans and their yearly prices, kept in MongoDB. */
+/** GET /v1/admin/plans (any staff), POST /v1/admin/plans and PUT and DELETE /v1/admin/plans/:key (Admin only): plans and their yearly prices, kept in MongoDB. */
 export function planRoutes(secret: string) {
   return async function routes(app: FastifyInstance): Promise<void> {
     const view = { preHandler: requirePermission(secret, 'plans') }
@@ -54,12 +54,29 @@ export function planRoutes(secret: string) {
       if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Check the values.' })
       const db = app.database.db
       await loadPlans(db) // make sure the defaults exist before editing one
-      const found = await db.collection('plans').findOne({ key: req.params.key })
+      const found = await db.collection('plans').findOne({ key: req.params.key, deletedAt: { $exists: false } })
       if (!found) return reply.code(404).send({ error: 'No such plan.' })
       const before = { ...found }
       await db.collection('plans').updateOne({ key: req.params.key }, { $set: { ...p.data, updatedAt: new Date() } })
       const changes = Object.entries(p.data).map(([k, v]) => `${k}: ${String(before[k])} → ${String(v)}`).join(', ')
       await db.collection('audit_log').insertOne({ action: 'plan_changed', at: new Date(), by: who.name, details: { plan: before['name'], changes } })
+      return { plans: await loadPlans(db) }
+    })
+
+    // DELETE /v1/admin/plans/:key: the plan leaves the list. Refused while shops are on it, and the last plan cannot be deleted.
+    app.delete<{ Params: { key: string } }>('/v1/admin/plans/:key', edit, async (req, reply) => {
+      if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
+      const who = sessionOf(secret, req)!
+      const db = app.database.db
+      const all = await loadPlans(db) // make sure the defaults exist, so a default is marked deleted rather than added back later
+      const found = await db.collection('plans').findOne({ key: req.params.key, deletedAt: { $exists: false } })
+      if (!found) return reply.code(404).send({ error: 'No such plan.' })
+      if (all.length <= 1) return reply.code(409).send({ error: 'At least one plan must stay. Add another plan first.' })
+      const shops = await db.collection('shops').countDocuments({ plan: req.params.key })
+      if (shops > 0) return reply.code(409).send({ error: `${shops} ${shops === 1 ? 'shop is' : 'shops are'} on the ${String(found['name'])} plan. Move ${shops === 1 ? 'it' : 'them'} to another plan first.` })
+      const now = new Date()
+      await db.collection('plans').updateOne({ key: req.params.key }, { $set: { deletedAt: now, deletedBy: who.name, updatedAt: now } })
+      await db.collection('audit_log').insertOne({ action: 'plan_deleted', at: now, by: who.name, details: { plan: found['name'] } })
       return { plans: await loadPlans(db) }
     })
   }
