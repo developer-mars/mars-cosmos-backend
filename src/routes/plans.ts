@@ -6,7 +6,8 @@ import { requirePermission, sessionOf } from './admin.js'
 const Change = z.object({
   name: z.string().trim().min(2).max(40).optional(),
   yearPrice: z.coerce.number().int().min(0).max(10_000_000).optional(),
-  counters: z.coerce.number().int().min(1).max(50).optional()
+  counters: z.coerce.number().int().min(1).max(50).optional(),
+  includes: z.array(z.string().regex(/^[a-z0-9_]{2,30}$/)).max(20).optional()
 }).refine((b) => Object.keys(b).length > 0, 'Nothing to change.')
 
 const Add = z.object({
@@ -56,9 +57,10 @@ export function planRoutes(secret: string) {
       await loadPlans(db) // make sure the defaults exist before editing one
       const found = await db.collection('plans').findOne({ key: req.params.key, deletedAt: { $exists: false } })
       if (!found) return reply.code(404).send({ error: 'No such plan.' })
+      if (p.data.name && (await loadPlans(db)).some((x) => x.key !== req.params.key && x.name.toLowerCase() === p.data.name!.toLowerCase())) return reply.code(409).send({ error: 'A plan with this name already exists.' })
       const before = { ...found }
       await db.collection('plans').updateOne({ key: req.params.key }, { $set: { ...p.data, updatedAt: new Date() } })
-      const changes = Object.entries(p.data).map(([k, v]) => `${k}: ${String(before[k])} → ${String(v)}`).join(', ')
+      const changes = Object.entries(p.data).filter(([k, v]) => String(before[k]) !== String(v)).map(([k, v]) => `${k}: ${String(before[k])} → ${String(v)}`).join(', ')
       await db.collection('audit_log').insertOne({ action: 'plan_changed', at: new Date(), by: who.name, details: { plan: before['name'], changes } })
       return { plans: await loadPlans(db) }
     })
