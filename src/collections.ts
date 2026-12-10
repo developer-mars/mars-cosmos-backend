@@ -92,9 +92,18 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
   admin_users: {
     validator: schema(['email', 'name', 'role', 'passwordHash', 'active', 'createdAt'], {
       email: str({ pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$' }), name: str({ minLength: 2, maxLength: 80 }),
-      role: { enum: ['Admin', 'Support', 'Sales'] }, passwordHash: str(), active: { bsonType: 'bool' }, createdAt: date, updatedAt: date, lastLoginAt: date, passwordChangedAt: date, lockedUntil: date, failedLogins: { bsonType: ['int', 'long'], minimum: 0 }
+      role: str({ minLength: 2, maxLength: 40 }), passwordHash: str(), active: { bsonType: 'bool' }, createdAt: date, updatedAt: date, lastLoginAt: date, passwordChangedAt: date, lockedUntil: date, failedLogins: { bsonType: ['int', 'long'], minimum: 0 }
     }),
     indexes: [[{ email: 1 }, { unique: true }]]
+  },
+
+  // the roles staff can be given (name and what each may do); Admin is fixed and always has everything
+  roles: {
+    validator: schema(['key', 'name', 'permissions'], {
+      key: str({ pattern: '^[a-z0-9_]{2,30}$' }), name: str({ minLength: 2, maxLength: 40 }), permissions: { bsonType: 'array', items: str() }, builtIn: { bsonType: 'bool' },
+      createdAt: date, updatedAt: date, deletedAt: date, deletedBy: str()
+    }),
+    indexes: [[{ key: 1 }, { unique: true }]]
   },
 
   // plans and their yearly prices (defaults are added when missing; staff edit them on the Plans page)

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Messenger } from '../lib/messenger.js'
-import { can } from '../lib/roles.js'
+import { permissionsFor } from '../lib/roles.js'
 import { newActivationKey } from '../lib/secrets.js'
 import { requirePermission, sessionOf } from './admin.js'
 import { shopRows } from './dashboard.js'
@@ -68,7 +68,8 @@ export function shopRoutes(secret: string, messenger: Messenger) {
     /** The shop page as this member may see it (full key for Admin and Sales, suspend button for Admin). */
     const page = async (req: Parameters<typeof sessionOf>[1], shopId: string) => {
       const { role } = await roleOf(req)
-      return detail(shopId, can(role, 'onboard'), can(role, 'shops.suspend'))
+      const allowed = await permissionsFor(app.database!.db, role)
+      return detail(shopId, allowed.includes('onboard'), allowed.includes('shops.suspend'))
     }
 
     // GET /v1/admin/shops/:shopId

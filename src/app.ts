@@ -17,6 +17,7 @@ import { dashboardRoutes } from './routes/dashboard.js'
 import { planRoutes } from './routes/plans.js'
 import { addonRoutes } from './routes/addons.js'
 import { teamRoutes } from './routes/team.js'
+import { roleRoutes } from './routes/roles.js'
 import { auditRoutes } from './routes/audit.js'
 import { paymentRoutes } from './routes/payments.js'
 import { shopRoutes } from './routes/shop.js'
@@ -82,6 +83,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(planRoutes(secret))
   await app.register(addonRoutes(secret))
   await app.register(teamRoutes(secret))
+  await app.register(roleRoutes(secret))
   await app.register(auditRoutes(secret))
   await app.register(paymentRoutes(secret))
   await app.register(shopRoutes(secret, messenger))

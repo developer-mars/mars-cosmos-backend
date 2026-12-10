@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Messenger } from '../lib/messenger.js'
-import { can, ROLE_PERMISSIONS, type Permission, type Role } from '../lib/roles.js'
+import { permissionsFor, type Permission } from '../lib/roles.js'
 import { hashPassword, verifyPassword } from '../lib/secrets.js'
 
 const COOKIE = 'mars_admin'
@@ -11,7 +11,7 @@ const MAX_FAILS = 5
 const LOCK_MINUTES = 15
 
 /** `iat`: when the session was issued (ms). A password change or reset ends every session issued before it. */
-export interface Session { email: string; name: string; role: 'Admin' | 'Support' | 'Sales'; iat?: number }
+export interface Session { email: string; name: string; role: string; iat?: number }
 
 /** `<payload>.<signature>`: the session is signed (HMAC-SHA256), so it cannot be forged or edited, and carries its own expiry. */
 export function makeSessionToken(secret: string, s: Session, now = Date.now()): string {
@@ -58,7 +58,7 @@ export const requirePermission = (secret: string, permission: Permission | null)
   if (!who) return reply.code(401).send({ error: 'Sign in first.' })
   // a member switched off on the Team page loses access at once, not when their 8-hour session runs out
   if (who.off) return reply.code(401).send({ error: 'Your access has been switched off. Ask an Admin.' })
-  if (permission && !can(who.session.role, permission)) return reply.code(403).send({ error: `Your role (${who.session.role}) cannot do this. Ask an Admin.` })
+  if (permission && !(await permissionsFor(req.server.database?.db, who.session.role)).includes(permission)) return reply.code(403).send({ error: `Your role (${who.session.role}) cannot do this. Ask an Admin.` })
 }
 
 /** Any signed-in staff member, whatever the role. */
@@ -101,7 +101,7 @@ export function adminRoutes(secret: string, production: boolean, messenger?: Mes
       await users.updateOne({ _id: u._id }, { $set: { failedLogins: 0, lastLoginAt: new Date() }, $unset: { lockedUntil: '' } })
       const s: Session = { email: u['email'], name: u['name'], role: u['role'] }
       reply.header('set-cookie', cookie(req, makeSessionToken(secret, s), SESSION_HOURS * 3600))
-      return { ...s, can: ROLE_PERMISSIONS[s.role] ?? [] }
+      return { ...s, can: await permissionsFor(app.database.db, s.role) }
     })
 
     // GET /v1/admin/me: who is signed in (the web app asks this on every page load)
@@ -109,7 +109,7 @@ export function adminRoutes(secret: string, production: boolean, messenger?: Mes
     app.get('/v1/admin/me', async (req, reply) => {
       const who = await currentStaff(secret, req)
       if (!who || who.off) return reply.code(401).send({ error: who?.off ? 'Your access has been switched off. Ask an Admin.' : 'Sign in first.' })
-      return { ...who.session, can: ROLE_PERMISSIONS[who.session.role as Role] ?? [] }
+      return { ...who.session, can: await permissionsFor(app.database?.db, who.session.role) }
     })
 
     // POST /v1/admin/change-password { currentPassword, newPassword }: for the signed-in member.
