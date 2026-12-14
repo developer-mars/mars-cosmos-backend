@@ -150,9 +150,9 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
     indexes: [[{ shopId: 1, at: -1 }, {}]]
   },
 
-  // problems the desktop app wrote to its error log, one record per shop and problem (a repeat only raises the count); online shops only; kept 30 days after the last one
+  // every entry of the desktop app's error log, sent by shops in the online mode (the same entry sent twice is kept once); kept 30 days
   app_errors: {
-    validator: schema(['shopId', 'fingerprint', 'lastAt'], { shopId: str(), fingerprint: str(), code: str(), where: str(), source: str(), message: str(), stack: str(), version: str(), count: { bsonType: ['int', 'long', 'double'] }, firstAt: date, lastAt: date }),
-    indexes: [[{ shopId: 1, fingerprint: 1 }, { unique: true }], [{ lastAt: 1 }, { expireAfterSeconds: 30 * 86400 }]]
+    validator: schema(['shopId', 'id', 'at'], { shopId: str(), id: str(), code: str(), where: str(), source: str(), message: str(), stack: str(), version: str(), fingerprint: str(), machineId: str(), at: date, receivedAt: date }),
+    indexes: [[{ shopId: 1, id: 1 }, { unique: true }], [{ shopId: 1, at: -1 }, {}], [{ at: 1 }, { expireAfterSeconds: 30 * 86400 }]]
   }
 }

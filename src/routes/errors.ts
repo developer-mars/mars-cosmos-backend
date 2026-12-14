@@ -4,9 +4,9 @@ import { requirePermission } from './admin.js'
 import { shopFor } from './cloudbackup.js'
 
 /**
- * The desktop app's error log, for shops in the online mode. The app keeps every problem in a file on the PC first and sends the new
- * ones here (POST /v1/errors/report, 50 at a time, same identity as the cloud backup). One record per shop and problem
- * (`fingerprint`); the same problem again raises `count`. An entry sent twice (a dropped connection) is counted once.
+ * The desktop app's error log, for shops in the online mode. The app keeps every problem in its own database first and sends the new
+ * ones here (POST /v1/errors/report, 50 at a time, same identity as the cloud backup). Every entry is kept (collection `app_errors`,
+ * 30 days) so the admin portal can show the whole log of one shop; an entry sent twice (a dropped connection) is kept once.
  * A shop on the offline mode is refused here: it never sends anything, its owner saves a report from Settings → Help.
  * The app removes mobile numbers, e-mail addresses and the Windows user name before anything is written.
  */
@@ -23,8 +23,14 @@ const Entry = z.object({
   fingerprint: z.string().regex(/^[0-9a-f]{16}$/)
 })
 const Report = z.object({ key: KEY, machine: z.string().trim().min(8).max(128), entries: z.array(Entry).min(1).max(50) })
-const Query = z.object({ q: z.string().trim().max(80).optional().default(''), limit: z.coerce.number().int().min(1).max(200).default(100) })
-const KEEP_IDS = 100
+const Query = z.object({
+  q: z.string().trim().max(80).optional().default(''),
+  /** only this shop */
+  shop: z.string().trim().max(64).optional().default(''),
+  /** time of the oldest row already shown: the next page is older than it */
+  before: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50)
+})
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function errorRoutes(secret: string) {
@@ -40,39 +46,40 @@ export function errorRoutes(secret: string) {
         return reply.code(status).send({ error: e instanceof Error ? e.message : 'Refused.' })
       }
       const col = db.collection('app_errors')
-      let counted = 0
+      const receivedAt = new Date()
+      let kept = 0
       for (const e of p.data.entries) {
-        const where = { shopId, fingerprint: e.fingerprint }
-        const have = await col.findOne(where)
-        const ids = (have?.['ids'] as string[] | undefined) ?? []
-        if (ids.includes(e.id)) continue // sent before
-        const at = new Date(e.at)
-        await col.updateOne(where, {
-          $set: { code: e.code, where: e.where, source: e.source, message: e.message, stack: e.stack, version: e.version, machineId: p.data.machine, lastAt: have && (have['lastAt'] as Date) > at ? have['lastAt'] : at, ids: [...ids, e.id].slice(-KEEP_IDS) },
-          $setOnInsert: { firstAt: at },
-          $inc: { count: 1 }
-        }, { upsert: true })
-        counted++
+        if (await col.findOne({ shopId, id: e.id })) continue // sent before
+        await col.insertOne({ ...e, at: new Date(e.at), shopId, machineId: p.data.machine, receivedAt })
+        kept++
       }
-      return { ok: true, received: counted }
+      return { ok: true, received: kept }
     })
 
-    /** GET /v1/admin/errors: the problems shops had, newest first; `q` searches the shop, the code and the message. */
+    /** GET /v1/admin/errors: the error log, newest first, 50 at a time; `shop` shows one shop's whole log, `q` searches the shop, code, place and message. */
     app.get('/v1/admin/errors', { preHandler: requirePermission(secret, 'audit') }, async (req, reply) => {
       if (!app.database) return reply.code(503).send({ error: 'The database is not connected.' })
       const p = Query.safeParse(req.query)
       if (!p.success) return reply.code(400).send({ error: 'Check the search.' })
+      const { q, shop, before, limit } = p.data
       const db = app.database.db
       const shops = await db.collection('shops').find({}).toArray()
       const name = new Map(shops.map((s) => [s['shopId'] as string, s['name'] as string]))
-      const re = p.data.q ? new RegExp(escape(p.data.q), 'i') : null
-      const where = re ? { $or: [{ code: { $regex: re } }, { message: { $regex: re } }, { where: { $regex: re } }, { shopId: { $in: shops.filter((s) => re.test(s['name'])).map((s) => s['shopId']) } }] } : {}
-      const docs = await db.collection('app_errors').find(where).sort({ lastAt: -1 }).limit(p.data.limit).toArray()
+      const parts: Record<string, unknown>[] = []
+      if (shop) parts.push({ shopId: shop })
+      if (q) {
+        const re = new RegExp(escape(q), 'i')
+        parts.push({ $or: [{ code: { $regex: re } }, { message: { $regex: re } }, { where: { $regex: re } }, { shopId: { $in: shops.filter((s) => re.test(s['name'])).map((s) => s['shopId']) } }] })
+      }
+      if (before) parts.push({ at: { $lt: new Date(before) } })
+      const where = parts.length === 0 ? {} : parts.length === 1 ? parts[0]! : { $and: parts }
+      const docs = await db.collection('app_errors').find(where).sort({ at: -1 }).limit(limit + 1).toArray()
       return {
-        errors: docs.map((d) => ({
-          code: d['code'], shop: name.get(d['shopId'] as string) ?? 'Unknown shop', where: d['where'], source: d['source'], message: d['message'], stack: d['stack'] ?? '',
-          version: d['version'], count: d['count'], firstAt: (d['firstAt'] as Date).toISOString(), lastAt: (d['lastAt'] as Date).toISOString()
-        }))
+        errors: docs.slice(0, limit).map((d) => ({
+          id: d['id'], shopId: d['shopId'], shop: name.get(d['shopId'] as string) ?? 'Unknown shop', code: d['code'], where: d['where'], source: d['source'],
+          message: d['message'], stack: d['stack'] ?? '', version: d['version'], at: (d['at'] as Date).toISOString()
+        })),
+        more: docs.length > limit
       }
     })
   }
