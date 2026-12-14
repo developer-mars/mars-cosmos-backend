@@ -19,6 +19,7 @@ import { addonRoutes } from './routes/addons.js'
 import { teamRoutes } from './routes/team.js'
 import { roleRoutes } from './routes/roles.js'
 import { auditRoutes } from './routes/audit.js'
+import { errorRoutes } from './routes/errors.js'
 import { paymentRoutes } from './routes/payments.js'
 import { shopRoutes } from './routes/shop.js'
 import { pinResetRoutes } from './routes/pinreset.js'
@@ -85,6 +86,7 @@ export async function buildApp(config: Config, database: Database | null = null,
   await app.register(teamRoutes(secret))
   await app.register(roleRoutes(secret))
   await app.register(auditRoutes(secret))
+  await app.register(errorRoutes(secret))
   await app.register(paymentRoutes(secret))
   await app.register(shopRoutes(secret, messenger))
   await app.register(onboardingRoutes({ config, messenger, otpSecret: secret, ...(options.emailDomainOk ? { emailDomainOk: options.emailDomainOk } : {}) }))
