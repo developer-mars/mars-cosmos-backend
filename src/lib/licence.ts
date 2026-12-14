@@ -14,6 +14,8 @@ export interface LicencePayload {
   /** YYYY-MM-DD, inclusive */
   expires: string
   issued: string
+  /** what the shop's plan (and add-ons) include, e.g. alterations, coins, serial. The app shows only these; a licence without the list allows everything */
+  features?: string[]
 }
 
 export type LicenceSigner = (p: LicencePayload) => string

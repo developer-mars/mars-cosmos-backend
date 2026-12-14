@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Config } from '../config.js'
 import { licenceDates, type LicenceSigner } from '../lib/licence.js'
+import { featuresFor } from '../lib/plans.js'
 
 const MAX_WRONG_MOBILE = 10
 const BAD = 'The activation key or the mobile number is not valid. Check both and try again.'
@@ -70,7 +71,7 @@ export function activateRoutes(config: Config, signer: LicenceSigner | null) {
 
       const licence = signer({
         v: 1, key, machine, shop: shop['name'], plan: shop['plan'], mode: shop['mode'], counters: shop['counters'] ?? 1,
-        kind: 'full', expires: licenceExpires!, issued: licenceIssued!
+        kind: 'full', expires: licenceExpires!, issued: licenceIssued!, features: await featuresFor(db, shop)
       })
       return {
         licence,

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { LicenceSigner } from '../lib/licence.js'
+import { featuresFor } from '../lib/plans.js'
 
 const NOT_ACTIVATED = 'This PC is not activated with MARS. Contact MARS support.'
 
@@ -39,7 +40,7 @@ export function refreshRoutes(signer: LicenceSigner | null) {
       await db.collection('devices').updateOne({ shopId, machineId: machine }, { $set: { key, lastCheckAt: now }, $setOnInsert: { activatedAt: now } }, { upsert: true })
       const licence = signer({
         v: 1, key, machine, shop: shop['name'], plan: shop['plan'], mode: shop['mode'], counters: shop['counters'] ?? 1,
-        kind: 'full', expires: doc['licenceExpires'] as string, issued: doc['licenceIssued'] as string
+        kind: 'full', expires: doc['licenceExpires'] as string, issued: doc['licenceIssued'] as string, features: await featuresFor(db, shop)
       })
       return { licence, expires: doc['licenceExpires'] }
     })

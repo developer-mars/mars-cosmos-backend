@@ -45,6 +45,17 @@ describe('POST /v1/refresh', () => {
     expect(payloadOf(r.json().licence)).toMatchObject({ expires: '2028-11-24', plan: 'pro', counters: 3 })
   })
 
+  it('puts what the plan includes in the licence, so the app shows only that; a plan change and an add-on reach the PC', async () => {
+    const app = await s.build()
+    expect(payloadOf((await refresh(app)).json().licence).features).toEqual(['alterations', 'coins']) // smart
+    await s.database.c('shops').updateOne({ shopId: SHOP_ID }, { $set: { plan: 'basic' } })
+    expect(payloadOf((await refresh(app)).json().licence).features).toEqual(['alterations'])
+    await s.database.c('shops').updateOne({ shopId: SHOP_ID }, { $set: { addons: ['coins', 'serial'] } })
+    expect(payloadOf((await refresh(app)).json().licence).features).toEqual(['alterations', 'coins', 'serial'])
+    await s.database.c('shops').updateOne({ shopId: SHOP_ID }, { $set: { plan: 'gone', addons: [] } })
+    expect(payloadOf((await refresh(app)).json().licence).features).toEqual([]) // an unknown plan switches nothing on
+  })
+
   it('refuses another PC, a cancelled key, a suspended shop and an unknown key', async () => {
     const app = await s.build()
     expect((await refresh(app, { key: KEY, machine: 'ZZZZYYYYXXXXWWWW' })).statusCode).toBe(403)
