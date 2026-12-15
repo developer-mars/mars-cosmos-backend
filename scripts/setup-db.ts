@@ -18,6 +18,14 @@ try {
   for (const [name, { validator, indexes }] of Object.entries(COLLECTIONS)) {
     if (existing.has(name)) await db.command({ collMod: name, validator, validationLevel: 'strict', validationAction: 'error' })
     else await db.createCollection(name, { validator, validationLevel: 'strict', validationAction: 'error' })
+    // an index that used to expire its documents (TTL) cannot be changed in place: when the list now declares it without expiry, drop the old one first
+    if (existing.has(name)) {
+      for (const ix of await db.collection(name).indexes()) {
+        if (ix.expireAfterSeconds === undefined || !ix.name) continue
+        const declared = indexes.find(([keys]) => JSON.stringify(keys) === JSON.stringify(ix.key))
+        if (declared && declared[1].expireAfterSeconds === undefined) { await db.collection(name).dropIndex(ix.name); console.log(`dropped expiring index ${name}.${ix.name}`) }
+      }
+    }
     for (const [keys, options] of indexes) await db.collection(name).createIndex(keys, options)
     console.log(`${existing.has(name) ? 'updated' : 'created'}  ${config.MONGODB_DB}.${name}  (${indexes.length} indexes)`)
   }

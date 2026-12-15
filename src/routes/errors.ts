@@ -6,7 +6,7 @@ import { shopFor } from './cloudbackup.js'
 /**
  * The desktop app's error log, from every activated shop, online or offline mode (an offline shop's PC sends it whenever it has internet). The app keeps every problem in its own database first and sends the new
  * ones here (POST /v1/errors/report, 50 at a time, same identity as the cloud backup). Every entry is kept (collection `app_errors`,
- * 30 days) so the admin portal can show the whole log of one shop; an entry sent twice (a dropped connection) is kept once.
+ * never deleted automatically) so the admin portal can show the whole log of one shop; an entry sent twice (a dropped connection) is kept once.
  * The app removes mobile numbers, e-mail addresses and the Windows user name before anything is written.
  */
 const KEY = z.string().transform((k) => k.trim().toUpperCase()).pipe(z.string().regex(/^MARS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/))

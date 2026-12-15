@@ -150,9 +150,9 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
     indexes: [[{ shopId: 1, at: -1 }, {}]]
   },
 
-  // every entry of the desktop app's error log, sent by shops in the online mode (the same entry sent twice is kept once); kept 30 days
+  // every entry of the desktop app's error log, sent by shops in the online mode (the same entry sent twice is kept once); never deleted automatically
   app_errors: {
     validator: schema(['shopId', 'id', 'at'], { shopId: str(), id: str(), code: str(), where: str(), source: str(), message: str(), stack: str(), version: str(), fingerprint: str(), machineId: str(), at: date, receivedAt: date }),
-    indexes: [[{ shopId: 1, id: 1 }, { unique: true }], [{ shopId: 1, at: -1 }, {}], [{ at: 1 }, { expireAfterSeconds: 30 * 86400 }]]
+    indexes: [[{ shopId: 1, id: 1 }, { unique: true }], [{ shopId: 1, at: -1 }, {}], [{ at: 1 }, {}]]
   }
 }
