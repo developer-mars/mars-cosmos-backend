@@ -21,7 +21,6 @@ button.save:disabled{opacity:.45;cursor:not-allowed}
 <script>
 var token = new URLSearchParams(location.search).get('token') || '';
 var c = document.getElementById('c');
-var EASY = ['0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','0123','1212'];
 function show(html){ c.innerHTML = html; }
 function dead(){ show('<h1>This link has expired</h1><p>A reset link works once and for 15 minutes. It may already have been used, or it is too old.</p><ol><li>Open Mars Cosmos on your shop PC.</li><li>Choose the Owner and tap Forgot PIN.</li><li>Open the new email and use the new link.</li></ol>'); }
 function field(id, label){
@@ -30,7 +29,7 @@ function field(id, label){
 function form(shop, minutes){
   show('<div class="muted">'+(shop?shop.replace(/[<>&"]/g,'')+' · ':'')+'Owner</div><h1>Choose a new PIN</h1><div class="muted">This link works once and expires in '+minutes+' minutes.</div>'
    + field('p1','New PIN (4 digits)') + field('p2','Confirm new PIN')
-   + '<ul class="rules" aria-label="PIN rules"><li id="r1">4 digits, numbers only</li><li id="r2">Not an easy PIN (1111, 1234, 0000...)</li><li id="r3">Both PINs match</li></ul>'
+   + '<ul class="rules" aria-label="PIN rules"><li id="r1">4 digits, numbers only</li><li id="r3">Both PINs match</li></ul>'
    + '<div class="top" id="top" role="alert"></div><button class="save" id="b" disabled>Save new PIN</button>'
    + '<div class="hint">Not you? Close this page: nothing changes until a PIN is saved.</div>');
   var p1=document.getElementById('p1'), p2=document.getElementById('p2'), b=document.getElementById('b'), top=document.getElementById('top');
@@ -39,17 +38,16 @@ function form(shop, minutes){
   function tick(id,ok){ document.getElementById(id).className = ok ? 'ok' : ''; }
   function check(){
     var a=p1.value, d=p2.value;
-    var four = /^[0-9]{4}$/.test(a), easy = four && EASY.indexOf(a) < 0, same = four && a === d && d.length === 4;
-    tick('r1',four); tick('r2',easy); tick('r3',same);
+    var four = /^[0-9]{4}$/.test(a), same = four && a === d && d.length === 4;
+    tick('r1',four); tick('r3',same);
     var m1 = '';
     if (touched.p1 || tried) { if (!a) m1 = 'Enter a 4-digit PIN.'; else if (a.length < 4) m1 = 'The PIN needs 4 digits (' + a.length + ' so far).'; }
-    if (four && !easy) m1 = 'Not an easy PIN like 1111, 1234 or 0000. Choose another.';
     var m2 = '';
     if (d.length && (touched.p2 || tried || d.length === 4) && (d !== a.slice(0,d.length) || (d.length === 4 && d !== a))) m2 = 'The two PINs do not match.';
     else if (touched.p2 && !d.length && tried) m2 = 'Type the PIN again to confirm.';
-    set('p1',m1,four&&easy); set('p2',m2,same);
-    b.disabled = !(four && easy && same);
-    return four && easy && same;
+    set('p1',m1,four); set('p2',m2,same);
+    b.disabled = !(four && same);
+    return four && same;
   }
   [p1,p2].forEach(function(i){
     i.addEventListener('input', function(){ var v=i.value.replace(/[^0-9]/g,'').slice(0,4); var removed = v !== i.value && i.value.length<=4 ? true : false; i.value=v; top.textContent=''; touched[i.id]=touched[i.id]||v.length===4; check(); if (removed) document.getElementById(i.id+'e').textContent='Numbers only.'; });

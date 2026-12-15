@@ -171,7 +171,7 @@ describe('owner forgot PIN: the web page and the hand-off to the app', () => {
   it('refuses a made-up token and bad PINs without using the link up', async () => {
     const { app, token } = await started()
     expect((await app.inject({ method: 'POST', url: '/v1/pin-reset/complete', payload: { token: 'x'.repeat(43), pin: '4826' } })).statusCode).toBe(410)
-    for (const pin of ['123', '12345', 'abcd', '1111', '1234', '0000']) {
+    for (const pin of ['123', '12345', 'abcd']) {
       const r = await app.inject({ method: 'POST', url: '/v1/pin-reset/complete', payload: { token, pin } })
       expect(r.statusCode, pin).toBe(400)
     }

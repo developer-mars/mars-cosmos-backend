@@ -46,10 +46,9 @@ export async function hashAppPin(pin: string): Promise<string> {
   return `scrypt$${salt.toString('hex')}$${(await scrypt(pin, salt, 32)).toString('hex')}`
 }
 
-/** The PIN rules of the app: exactly 4 digits, not a repeat like 1111, not 1234 or 0000. */
-const WEAK_PINS = new Set(['0000', '1111', '2222', '3333', '4444', '1234', '4321', '0123', '1212'])
+/** The PIN rule when the owner resets a forgotten PIN: exactly 4 digits (an easy PIN like 1111 is allowed). */
 export const pinProblem = (pin: string): string | null =>
-  !/^[0-9]{4}$/.test(pin) ? 'Exactly 4 digits.' : WEAK_PINS.has(pin) || /^([0-9])\1+$/.test(pin) ? 'Not an easy PIN like 1111, 1234 or 0000.' : null
+  !/^[0-9]{4}$/.test(pin) ? 'Exactly 4 digits.' : null
 
 /** Reset links carry a random token; only a keyed hash of it is stored. */
 export const newToken = (): string => randomBytes(32).toString('base64url')
