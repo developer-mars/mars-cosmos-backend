@@ -4,10 +4,9 @@ import { requirePermission } from './admin.js'
 import { shopFor } from './cloudbackup.js'
 
 /**
- * The desktop app's error log, for shops in the online mode. The app keeps every problem in its own database first and sends the new
+ * The desktop app's error log, from every activated shop, online or offline mode (an offline shop's PC sends it whenever it has internet). The app keeps every problem in its own database first and sends the new
  * ones here (POST /v1/errors/report, 50 at a time, same identity as the cloud backup). Every entry is kept (collection `app_errors`,
  * 30 days) so the admin portal can show the whole log of one shop; an entry sent twice (a dropped connection) is kept once.
- * A shop on the offline mode is refused here: it never sends anything, its owner saves a report from Settings → Help.
  * The app removes mobile numbers, e-mail addresses and the Windows user name before anything is written.
  */
 const KEY = z.string().transform((k) => k.trim().toUpperCase()).pipe(z.string().regex(/^MARS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/))
@@ -41,7 +40,7 @@ export function errorRoutes(secret: string) {
       if (!p.success) return reply.code(400).send({ error: 'The error report was not in the expected form.' })
       const db = app.database.db
       let shopId: string
-      try { shopId = (await shopFor(db, p.data.key, p.data.machine)).shopId } catch (e) {
+      try { shopId = (await shopFor(db, p.data.key, p.data.machine, { allowLocal: true })).shopId } catch (e) {
         const status = (e as { status?: number }).status ?? 403
         return reply.code(status).send({ error: e instanceof Error ? e.message : 'Refused.' })
       }

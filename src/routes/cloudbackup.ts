@@ -37,14 +37,14 @@ export const cloudCollection = (table: string): string => 'pos_' + table
 class Refused extends Error { constructor(readonly status: number, message: string) { super(message) } }
 
 /** The shop behind an activated key on this PC; refuses a suspended shop and a local-only plan. */
-export async function shopFor(db: Db, key: string, machine: string): Promise<{ shopId: string; shop: Record<string, unknown> }> {
+export async function shopFor(db: Db, key: string, machine: string, opts: { allowLocal?: boolean } = {}): Promise<{ shopId: string; shop: Record<string, unknown> }> {
   const k = await db.collection('activation_keys').findOne({ key })
   if (!k || k['status'] !== 'activated' || k['machineId'] !== machine) throw new Refused(403, NOT_ACTIVATED)
   const shopId = k['shopId'] as string
   const shop = await db.collection('shops').findOne({ shopId })
   if (!shop) throw new Refused(403, NOT_ACTIVATED)
   if (shop['status'] === 'suspended') throw new Refused(403, 'This shop is suspended. Contact MARS support.')
-  if (shop['mode'] === 'local') throw new Refused(403, 'Your plan keeps data on this PC only. Ask MARS to move you to a plan with cloud backup.')
+  if (shop['mode'] === 'local' && !opts.allowLocal) throw new Refused(403, 'Your plan keeps data on this PC only. Ask MARS to move you to a plan with cloud backup.')
   return { shopId, shop }
 }
 

@@ -46,11 +46,11 @@ describe('error reports from the desktop app', () => {
     expect(s.database.c('app_errors').docs).toHaveLength(1)
   })
 
-  it('refuses a PC that is not activated, a shop on the offline mode, and a badly formed report', async () => {
+  it('refuses a PC that is not activated and a badly formed report, and keeps an offline-mode shop\'s errors too', async () => {
     expect((await s.send([entry()], { machine: 'ZZZZZZZZZZZZZZZZ' })).statusCode).toBe(403)
     const off = await setup('local')
-    expect((await off.send([entry()])).statusCode).toBe(403)
-    expect(off.database.c('app_errors').docs).toHaveLength(0)
+    expect((await off.send([entry()])).statusCode).toBe(200)
+    expect(off.database.c('app_errors').docs).toHaveLength(1)
     expect((await s.send([])).statusCode).toBe(400)
     expect((await s.send([entry({ source: 'other' })])).statusCode).toBe(400)
   })
