@@ -117,7 +117,8 @@ export function onboardingRoutes(deps: OnboardingDeps) {
 
       const code = newCode()
       const now = new Date()
-      const { insertedId } = await otps.insertOne({ channel, target, codeHash: hashCode(otpSecret, channel, target, code), attempts: 0, expiresAt: minutes(CODE_MINUTES), createdAt: now })
+      // `code` is kept in clear text alongside the hash, at the owner's explicit request, so a code sent to a customer can be read back from the database.
+      const { insertedId } = await otps.insertOne({ channel, target, code, codeHash: hashCode(otpSecret, channel, target, code), attempts: 0, expiresAt: minutes(CODE_MINUTES), createdAt: now })
       try {
         await messenger.sendCode(channel, target, code)
       } catch (e) {

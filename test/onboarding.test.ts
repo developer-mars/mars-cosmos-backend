@@ -65,9 +65,9 @@ describe('one-time codes', () => {
     const bad = await app.inject({ method: 'POST', url: '/v1/onboarding/verify', payload: { channel: 'mobile', target: '9876543210', code: wrong } })
     expect(bad.statusCode).toBe(400)
     expect((await app.inject({ method: 'POST', url: '/v1/onboarding/verify', payload: { channel: 'mobile', target: '9876543210', code } })).json()).toEqual({ verified: true })
-    // only a hash is stored
+    // the plain code is kept alongside its hash (the owner's explicit choice), so a sent code can be read back from the database
     const stored = s.database.c('otp_verifications').docs[0]!
-    expect(JSON.stringify(stored)).not.toContain(code)
+    expect(stored.code).toBe(code)
     await app.close()
   })
 

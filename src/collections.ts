@@ -51,10 +51,12 @@ export const COLLECTIONS: Record<string, CollectionDef> = {
     indexes: [[{ shopId: 1 }, { unique: true }], [{ mobile: 1 }, { unique: true }], [{ email: 1 }, { unique: true }]]
   },
 
-  // mobile / email verification codes: only a hash is kept, documents delete themselves after expiry
+  // mobile / email verification codes; documents delete themselves after expiry.
+  // `code` is the plain 6-digit code, kept at the owner's explicit request so a sent code can be read back from the database;
+  // `codeHash` is kept too and is still what verification checks against.
   otp_verifications: {
     validator: schema(['channel', 'target', 'codeHash', 'expiresAt', 'attempts', 'createdAt'], {
-      channel: { enum: ['mobile', 'email'] }, target: str(), codeHash: str(),
+      channel: { enum: ['mobile', 'email'] }, target: str(), code: str(), codeHash: str(),
       attempts: { bsonType: ['int', 'long'], minimum: 0 }, verifiedAt: date, expiresAt: date, createdAt: date
     }),
     indexes: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ channel: 1, target: 1, createdAt: -1 }, {}]]
