@@ -42,7 +42,7 @@ export function refreshRoutes(signer: LicenceSigner | null) {
         v: 1, key, machine, shop: shop['name'], plan: shop['plan'], mode: shop['mode'], counters: shop['counters'] ?? 1,
         kind: 'full', expires: doc['licenceExpires'] as string, issued: doc['licenceIssued'] as string, features: await featuresFor(db, shop)
       })
-      return { licence, expires: doc['licenceExpires'] }
+      return { licence, expires: doc['licenceExpires'], ownerMobile: doc['mobile'] }
     })
   }
 }
